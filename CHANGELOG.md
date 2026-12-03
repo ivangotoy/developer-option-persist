@@ -29,7 +29,7 @@ All notable changes to Developer Options Persist are documented here.
 - Help: the contents and the links to other sections no longer add steps to the phone's Back. One Back leaves the help page, however many sections you opened.
 
 **Fork fixes**
-- The fork's v11 releases already had the Apply Now messages and the help file layout listed under v12.
+- The Apply Now messages and the help file layout listed under v12 were fork fixes first.
 
 ---
 
@@ -64,7 +64,7 @@ All notable changes to Developer Options Persist are documented here.
 - Help shows the commands in su -c form, reads better on a phone and has a back-to-top arrow.
 
 **Fork fixes**
-- The fork's v10 releases already had the config, mock location app, Exception, partial write, lock, custom busy, snapshot and system shell import fixes listed under v12.
+- The config, mock location app, Exception, partial write, lock, custom busy, snapshot and system shell import fixes listed under v12 were fork fixes first.
 
 ---
 
