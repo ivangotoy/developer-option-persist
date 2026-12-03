@@ -289,4 +289,18 @@ See [CHANGELOG.md](CHANGELOG.md).
 
 ## More KernelSU modules
 
-Check out my other great KernelSU modules here: https://git.digtvbg.com/explore/repos?q=kernelsu-module&topic=1
+Check out my other great KernelSU modules:
+
+- [android-linux-tools](https://git.digtvbg.com/ivangotoy/android-linux-tools)
+- [bootloop-protector](https://git.digtvbg.com/ivangotoy/bootloop-protector)
+- [FuseHide](https://git.digtvbg.com/ivangotoy/FuseHide)
+- [HMA-OSS](https://git.digtvbg.com/ivangotoy/HMA-OSS)
+- [nomount](https://git.digtvbg.com/ivangotoy/nomount)
+- [play-detach](https://git.digtvbg.com/ivangotoy/play-detach)
+- [PlayIntegrityFork](https://git.digtvbg.com/ivangotoy/PlayIntegrityFork)
+- [ReZygisk](https://git.digtvbg.com/ivangotoy/ReZygisk)
+- [Tricky-Addon-Update-Target-List](https://git.digtvbg.com/ivangotoy/Tricky-Addon-Update-Target-List)
+- [TrickyStoreOSS](https://git.digtvbg.com/ivangotoy/TrickyStoreOSS)
+- [Trust-User-Certs](https://git.digtvbg.com/ivangotoy/Trust-User-Certs)
+- [VD-dropbear](https://git.digtvbg.com/ivangotoy/VD-dropbear)
+- [Vector](https://git.digtvbg.com/ivangotoy/Vector)
