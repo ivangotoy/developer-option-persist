@@ -403,25 +403,35 @@ wifi_net() {
     *"Wifi is"*) unset _wn; return 0 ;;
     *) WIFI_NET=unknown; unset _wn; return 0 ;;
   esac
+  # The network name (any text) comes before the BSSID and the IP in both
+  # lines, so they are read from the WifiInfo line, after its last
+  # "BSSID: " and "IP: /". Only a whole BSSID is looked up in the key store.
+  _wl=""
   case "$_wn" in
-    *"BSSID: "*)
-      WIFI_BSSID=${_wn#*BSSID: }
-      WIFI_BSSID=${WIFI_BSSID%%,*}
-      WIFI_BSSID=${WIFI_BSSID%%"$_NL"*} ;;
+    *"${_NL}WifiInfo: "*)
+      _wl=${_wn#*"${_NL}WifiInfo: "}
+      _wl=${_wl%%"$_NL"*} ;;
   esac
-  case "$_wn" in
+  case "$_wl" in
+    *"BSSID: "*)
+      WIFI_BSSID=${_wl##*BSSID: }
+      WIFI_BSSID=${WIFI_BSSID%%,*} ;;
+  esac
+  case "$_wl" in
     *"IP: /"*)
-      WIFI_IP=${_wn#*IP: /}
-      WIFI_IP=${WIFI_IP%%,*}
-      WIFI_IP=${WIFI_IP%%"$_NL"*} ;;
+      WIFI_IP=${_wl##*IP: /}
+      WIFI_IP=${WIFI_IP%%,*} ;;
   esac
   case "$WIFI_IP" in *[!0-9.]* | '') WIFI_IP="" ;; esac
   WIFI_NET=untrusted
+  _wh='[0-9A-Fa-f][0-9A-Fa-f]'
   case "$WIFI_BSSID" in
-    '' | *[!0-9A-Fa-f:]* | 02:00:00:00:00:00 | 00:00:00:00:00:00) WIFI_BSSID="" ;;
-    *) grep -qiF "$WIFI_BSSID" "$ADB_KEYSTORE" 2>/dev/null && WIFI_NET=trusted ;;
+    02:00:00:00:00:00 | 00:00:00:00:00:00) WIFI_BSSID="" ;;
+    $_wh:$_wh:$_wh:$_wh:$_wh:$_wh)
+      grep -qiF "$WIFI_BSSID" "$ADB_KEYSTORE" 2>/dev/null && WIFI_NET=trusted ;;
+    *) WIFI_BSSID="" ;;
   esac
-  unset _wn
+  unset _wn _wl _wh
   return 0
 }
 

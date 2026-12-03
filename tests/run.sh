@@ -859,6 +859,38 @@ done
 check "uninstall.sh: adb_enabled restored" test "$(sget global adb_enabled)" = 0
 check "uninstall.sh: data directory removed" test ! -d "$DOP_DATA_DIR"
 
+# -- Fork cases (kept apart from upstream's sections) --
+# wifi_net: the network name comes before the BSSID and the IP in
+# `cmd wifi status`, so a name that holds a trusted BSSID (or a short
+# hex string found anywhere in the key store) must not make an untrusted
+# network trusted, and a name that holds an address must not change the
+# one shown.
+wifi_named() { # wifi_named <name> <bssid>
+  printf 'Wifi is enabled\nWifi is connected to "%s"\nWifiInfo: SSID: "%s", BSSID: %s, MAC: 12:34:56:78:9a:bc, IP: /192.0.2.23, Security type: 2\n' "$1" "$1" "$2" >"$FAKE/wifi-status"
+}
+newcase wifi-name
+wifi up aa:bb:cc:00:11:22
+svc --config adb_wifi_enabled 1 >/dev/null
+echo 0 >"$FAKE/settings/global/adb_wifi_enabled"
+wifi_named 'x", BSSID: aa:bb:cc:00:11:22, x' 66:77:88:99:aa:bb
+OUT=$(svc --status)
+check "wifi, untrusted network named after a trusted BSSID: untrusted" outhas WIFI_NET=untrusted
+OUT=$(svc --apply)
+check "wifi, untrusted network named after a trusted BSSID: left off" test "$(sget global adb_wifi_enabled)" = 0
+wifi_named '", BSSID: 1, x' 66:77:88:99:aa:bb
+OUT=$(svc --status)
+check "wifi, untrusted network named with a short BSSID: untrusted" outhas WIFI_NET=untrusted
+OUT=$(svc --apply)
+check "wifi, untrusted network named with a short BSSID: left off" test "$(sget global adb_wifi_enabled)" = 0
+wifi_named Lab 1
+OUT=$(svc --status)
+check "wifi, a BSSID field that is not a whole BSSID: untrusted" outhas WIFI_NET=untrusted
+wifi_named 'x, IP: /198.51.100.7, x' aa:bb:cc:00:11:22
+echo 1 >"$FAKE/settings/global/adb_wifi_enabled"
+echo 37145 >"$FAKE/props/service.adb.tls.port"
+OUT=$(svc --status)
+check "wifi, network named with an address: the real address shown" eval 'outhas WIFI_NET=trusted && outhas WIFI_ADDR=192.0.2.23:37145'
+
 # -- .forgejo/module-ci.sh release, offline (tests/module-ci-release.sh) --
 if command -v bash >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 &&
   command -v git >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
