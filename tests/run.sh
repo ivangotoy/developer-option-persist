@@ -891,6 +891,26 @@ echo 37145 >"$FAKE/props/service.adb.tls.port"
 OUT=$(svc --status)
 check "wifi, network named with an address: the real address shown" eval 'outhas WIFI_NET=trusted && outhas WIFI_ADDR=192.0.2.23:37145'
 
+# --wifi-pair-done answers busy when Developer Options could not be hidden
+# again (the apply lock is held), and keeps the window for the next try.
+newcase wifi-pair-busy
+wifi up aa:bb:cc:00:11:22
+svc --config development_settings_enabled 0 >/dev/null
+svc --wifi-pair >/dev/null
+sleep 30 &
+_holder=$!
+mkdir -p "$DOP_DATA_DIR/run/locks/apply"
+echo "$_holder" >"$DOP_DATA_DIR/run/locks/apply/pid"
+OUT=$(svc --wifi-pair-done)
+check "pair done with the apply lock busy: rc=1 error=busy" eval 'outhas rc=1 && outhas error=busy'
+kill "$_holder" 2>/dev/null
+wait "$_holder" 2>/dev/null
+rm -rf "$DOP_DATA_DIR/run/locks/apply"
+OUT=$(svc --status)
+check "pair done with the apply lock busy: window still open" outhas WIFI_PAIR=1
+OUT=$(svc --wifi-pair-done)
+check "pair done again once the lock is free: hidden, window closed" eval 'outhas rc=0 && test "$(sget global development_settings_enabled)" = 0 && test ! -f "$DOP_DATA_DIR/run/wifi-pair"'
+
 # -- .forgejo/module-ci.sh release, offline (tests/module-ci-release.sh) --
 if command -v bash >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 &&
   command -v git >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then

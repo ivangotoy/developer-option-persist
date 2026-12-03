@@ -1409,8 +1409,17 @@ cmd_wifi_pair() {
 cmd_wifi_pair_done() {
   load_config
   if [ -f "$PAIR_FILE" ]; then
+    _wd_w=$(cat "$PAIR_FILE" 2>/dev/null)
     pair_end
-    check_keys development_settings_enabled || true
+    # Not hidden (apply busy): the window stays for the next try.
+    if ! check_keys development_settings_enabled; then
+      printf '%s\n' "$_wd_w" >"$PAIR_FILE" 2>/dev/null
+      unset _wd_w
+      echo "error=busy"
+      echo "rc=1"
+      return 1
+    fi
+    unset _wd_w
   fi
   echo "rc=0"
   return 0
