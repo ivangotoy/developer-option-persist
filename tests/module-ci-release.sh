@@ -331,6 +331,14 @@ check "HUP during the upload: exits non-zero, draft deleted" bash -c '[ "$1" != 
 HOLD=upload SIG=INT SIG_TO=group scenario int-upload "" "" ""
 check "INT to the process group during the upload: exits non-zero, draft deleted" bash -c '[ "$1" != 0 ] && grep -qx "DELETE $2/releases/1 auth" "$3"' _ "$RC" "$A" "$S/calls"
 check "INT to the process group during the upload: header file removed" tmp_empty
+HOLD=upload HOLD2=draft-read SIG=HUP SIG2=1 scenario hup-twice "" "" ""
+check "second HUP while the cleanup reads the draft state: exits non-zero" [ "$RC" != 0 ]
+check "second HUP while the cleanup reads the draft state: draft still deleted" grep -qx "DELETE $A/releases/1 auth" "$S/calls"
+check "second HUP while the cleanup reads the draft state: header file removed" tmp_empty
+HOLD=upload HOLD2=draft-read SIG=INT SIG_TO=group SIG2=1 scenario int-twice "" "" ""
+check "second group INT while the cleanup reads the draft state: exits non-zero" [ "$RC" != 0 ]
+check "second group INT while the cleanup reads the draft state: draft still deleted" grep -qx "DELETE $A/releases/1 auth" "$S/calls"
+check "second group INT while the cleanup reads the draft state: header file removed" tmp_empty
 HOLD=draft SIG=TERM scenario term-draft "" "" ""
 check "TERM during the draft request: exits non-zero" [ "$RC" != 0 ]
 check "TERM during the draft request: tag logged for a check by hand" grep -qF "the draft request for $TAG failed or its reply was lost" "$S/out"
