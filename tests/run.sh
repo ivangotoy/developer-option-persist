@@ -975,6 +975,22 @@ check_keys "$KEYS"
 echo "dev=$(settings get global development_settings_enabled)"' "$M/service.sh" 2>&1)
 check "pair, no screen, apply lock busy: the daemon hides them when the window ends" eval 'outhas due=1 && outhas dev=0'
 
+# The poll engine with a pairing window open: pair_cap must not clear the
+# loop's config fingerprint, or every tick reloads the config as changed.
+newcase poll-pair
+svc --config development_settings_enabled 0 >/dev/null
+svc --wifi-pair >/dev/null
+OUT=$(sh -c 'set -- --status; . "$0" >/dev/null
+load_config
+[ -n "$CMD_STAT" ] || echo "no-stat"
+POLL=1 RESELECT=0 WAKE=0 _n=0
+on_config_change() { echo reload; }
+process_dirty() { _n=$((_n + 1)); [ "$_n" -lt 3 ] || RESELECT=1; }
+write_state() { :; }
+loop_poll
+echo "ticks=$_n"' "$M/service.sh" 2>&1)
+check "poll engine, pairing window open: the config is not reloaded on every tick" eval '! outhas reload && ! outhas no-stat && outhas ticks=3'
+
 # -- .forgejo/module-ci.sh release, offline (tests/module-ci-release.sh) --
 if command -v bash >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 &&
   command -v git >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then

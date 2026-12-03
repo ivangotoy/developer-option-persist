@@ -436,10 +436,11 @@ pair_watch() {
 pair_cap() {
   [ -f "$PAIR_FILE" ] || return 0
   pair_active
-  _pc=$((PAIR_UNTIL - NOW))
-  [ "$_pc" -lt 1 ] && _pc=1
-  [ "$T" -gt "$_pc" ] && T=$_pc
-  unset _pc
+  # Not _pc: loop_poll keeps the config fingerprint there.
+  _pcc=$((PAIR_UNTIL - NOW))
+  [ "$_pcc" -lt 1 ] && _pcc=1
+  [ "$T" -gt "$_pcc" ] && T=$_pcc
+  unset _pcc
   return 0
 }
 
