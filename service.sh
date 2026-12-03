@@ -78,6 +78,8 @@ check_keys() {
     for _ck_k in $1; do
       eval "RES_$_ck_k=skip"
     done
+    # A pairing window that ran out is closed here too.
+    [ -f "$PAIR_FILE" ] && ! pair_active && pair_end
     refresh_status
     unset _ck_k _ck_want _ck_need
     return 0

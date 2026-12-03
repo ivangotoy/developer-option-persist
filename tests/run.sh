@@ -924,6 +924,31 @@ check "pair again after an unclosed window ran out: the value from before kept" 
 svc --wifi-pair-done >/dev/null
 check "pair again after an unclosed window ran out: hidden again when done" test "$(sget global development_settings_enabled)" = 0
 
+# The daemon closes a window that ran out also when no global key is
+# managed (check_keys has nothing to check then).
+newcase wifi-pair-allskip
+wifi up aa:bb:cc:00:11:22
+for _k in adb_enabled development_settings_enabled extended_power_menu adbinstall adbinput mock_location_app phantom_process_killer; do
+  svc --config "$_k" skip >/dev/null
+done
+echo 0 >"$FAKE/settings/global/development_settings_enabled"
+svc --wifi-pair >/dev/null
+OUT=$(sh -c 'set -- --status; . "$0" >/dev/null
+LIVE_CACHE=0
+load_config
+echo "1 0" >"$PAIR_FILE"
+DG=0
+pair_watch
+echo "due=$DG"
+check_keys "$KEYS_GLOBAL"
+T=1800
+pair_cap
+echo "cap=$T"
+echo "dev=$(settings get global development_settings_enabled)"' "$M/service.sh" 2>&1)
+check "pair, nothing managed: window over - closed by the check" eval 'test ! -f "$DOP_DATA_DIR/run/wifi-pair"'
+check "pair, nothing managed: the value from before (0) is back" outhas dev=0
+check "pair, nothing managed: the wait is not held at 1 s" outhas cap=1800
+
 # -- .forgejo/module-ci.sh release, offline (tests/module-ci-release.sh) --
 if command -v bash >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 &&
   command -v git >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
