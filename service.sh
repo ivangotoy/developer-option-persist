@@ -1396,8 +1396,7 @@ cmd_wifi_pair() {
     --es :settings:show_fragment com.android.settings.development.WirelessDebuggingFragment 2>&1)
   case "$_wp_out" in
     *Error* | *rror:* | *Exception*)
-      pair_end
-      check_keys development_settings_enabled || true
+      pair_close || true
       log_warn "Pairing: the Wireless debugging screen could not be opened"
       echo "error=no-screen"
       echo "rc=1"
@@ -1410,20 +1409,27 @@ cmd_wifi_pair() {
   return 0
 }
 
+# pair_close - closes the pairing window and hides Developer Options again.
+# When that check cannot run (apply busy), the window stays, so a later
+# --wifi-pair-done or the window's end hides them.
+pair_close() {
+  _pcl_w=$(cat "$PAIR_FILE" 2>/dev/null)
+  pair_end
+  if check_keys development_settings_enabled; then
+    unset _pcl_w
+    return 0
+  fi
+  printf '%s\n' "$_pcl_w" >"$PAIR_FILE" 2>/dev/null
+  unset _pcl_w
+  return 1
+}
+
 cmd_wifi_pair_done() {
   load_config
-  if [ -f "$PAIR_FILE" ]; then
-    _wd_w=$(cat "$PAIR_FILE" 2>/dev/null)
-    pair_end
-    # Not hidden (apply busy): the window stays for the next try.
-    if ! check_keys development_settings_enabled; then
-      printf '%s\n' "$_wd_w" >"$PAIR_FILE" 2>/dev/null
-      unset _wd_w
-      echo "error=busy"
-      echo "rc=1"
-      return 1
-    fi
-    unset _wd_w
+  if [ -f "$PAIR_FILE" ] && ! pair_close; then
+    echo "error=busy"
+    echo "rc=1"
+    return 1
   fi
   echo "rc=0"
   return 0

@@ -949,6 +949,32 @@ check "pair, nothing managed: window over - closed by the check" eval 'test ! -f
 check "pair, nothing managed: the value from before (0) is back" outhas dev=0
 check "pair, nothing managed: the wait is not held at 1 s" outhas cap=1800
 
+# --wifi-pair with no pairing screen and the apply lock busy: the window
+# stays, so its end hides Developer Options again.
+newcase wifi-pair-noscreen-busy
+wifi up aa:bb:cc:00:11:22
+svc --config development_settings_enabled 0 >/dev/null
+: >"$FAKE/am-fail"
+sleep 30 &
+_holder=$!
+mkdir -p "$DOP_DATA_DIR/run/locks/apply"
+echo "$_holder" >"$DOP_DATA_DIR/run/locks/apply/pid"
+OUT=$(svc --wifi-pair)
+check "pair, no screen, apply lock busy: error, window kept" eval 'outhas rc=1 && outhas error=no-screen && test -f "$DOP_DATA_DIR/run/wifi-pair"'
+kill "$_holder" 2>/dev/null
+wait "$_holder" 2>/dev/null
+rm -rf "$DOP_DATA_DIR/run/locks/apply" "$FAKE/am-fail"
+OUT=$(sh -c 'set -- --status; . "$0" >/dev/null
+LIVE_CACHE=0
+load_config
+[ -f "$PAIR_FILE" ] && echo "1 0" >"$PAIR_FILE"
+DG=0
+pair_watch
+echo "due=$DG"
+check_keys "$KEYS"
+echo "dev=$(settings get global development_settings_enabled)"' "$M/service.sh" 2>&1)
+check "pair, no screen, apply lock busy: the daemon hides them when the window ends" eval 'outhas due=1 && outhas dev=0'
+
 # -- .forgejo/module-ci.sh release, offline (tests/module-ci-release.sh) --
 if command -v bash >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 &&
   command -v git >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
