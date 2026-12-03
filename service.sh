@@ -1378,8 +1378,10 @@ cmd_wifi_pair() {
   load_config
   read_live development_settings_enabled || LIVE=""
   _wp_prev=$LIVE
-  # A window already open keeps the value from before the first one.
-  pair_active && _wp_prev=$PAIR_PREV
+  # A window already open, or run out but not closed yet, keeps the value
+  # from before the first one.
+  pair_active
+  [ -n "$PAIR_PREV" ] && _wp_prev=$PAIR_PREV
   now_up
   [ -d "$RUN_DIR" ] || mkdir -p "$RUN_DIR" 2>/dev/null
   if ! printf '%s %s\n' "$((NOW + PAIR_WINDOW))" "$_wp_prev" >"$PAIR_FILE" 2>/dev/null; then

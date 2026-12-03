@@ -911,6 +911,19 @@ check "pair done with the apply lock busy: window still open" outhas WIFI_PAIR=1
 OUT=$(svc --wifi-pair-done)
 check "pair done again once the lock is free: hidden, window closed" eval 'outhas rc=0 && test "$(sget global development_settings_enabled)" = 0 && test ! -f "$DOP_DATA_DIR/run/wifi-pair"'
 
+# A second --wifi-pair after a window ran out without being closed (daemon
+# stopped) keeps the value from before the first one.
+newcase wifi-pair-expired
+wifi up aa:bb:cc:00:11:22
+svc --config development_settings_enabled skip >/dev/null
+echo 0 >"$FAKE/settings/global/development_settings_enabled"
+svc --wifi-pair >/dev/null
+echo "1 0" >"$DOP_DATA_DIR/run/wifi-pair"
+svc --wifi-pair >/dev/null
+check "pair again after an unclosed window ran out: the value from before kept" eval 'read -r _u _p <"$DOP_DATA_DIR/run/wifi-pair" && test "$_p" = 0'
+svc --wifi-pair-done >/dev/null
+check "pair again after an unclosed window ran out: hidden again when done" test "$(sget global development_settings_enabled)" = 0
+
 # -- .forgejo/module-ci.sh release, offline (tests/module-ci-release.sh) --
 if command -v bash >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 &&
   command -v git >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
