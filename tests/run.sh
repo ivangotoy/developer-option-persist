@@ -923,6 +923,11 @@ svc --wifi-pair >/dev/null
 check "pair again after an unclosed window ran out: the value from before kept" eval 'read -r _u _p <"$DOP_DATA_DIR/run/wifi-pair" && test "$_p" = 0'
 svc --wifi-pair-done >/dev/null
 check "pair again after an unclosed window ran out: hidden again when done" test "$(sget global development_settings_enabled)" = 0
+echo "1 1" >"$DOP_DATA_DIR/run/wifi-pair"
+echo 0 >"$FAKE/settings/global/development_settings_enabled"
+svc --wifi-pair >/dev/null
+svc --wifi-pair-done >/dev/null
+check "pair again after an unclosed window ran out and a hand change: the value of now (0) is back" test "$(sget global development_settings_enabled)" = 0
 
 # The daemon closes a window that ran out also when no global key is
 # managed (check_keys has nothing to check then).
