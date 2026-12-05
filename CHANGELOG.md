@@ -22,7 +22,8 @@ All notable changes to Developer Options Persist are documented here.
 - Help: wireless debugging, the USB-C laptop case, and a file layout that lists the uninstall log and which runtime files a reboot clears.
 
 **Fork fixes**
-- Wireless debugging: a Wi-Fi network whose name holds the address of an allowed network, or a short part of one, is no longer taken for an allowed network (the module turned wireless debugging on there). The address shown is the one in Android's network details, whatever the network is called.
+- Wireless debugging: a Wi-Fi network whose name holds the address of an allowed network, or a short part of one, is no longer taken for an allowed network (the module turned wireless debugging on there). The address shown is the one in Android's network details; a network whose name holds an address shows none.
+- Wireless debugging: Android's network details are read the same in any field order. A network whose name holds a network address label (BSSID) is taken for a network that is not allowed, wherever the name stands in the details and also when they have no BSSID of their own or a hidden one.
 - `--wifi-pair-done` answers busy, and keeps the pairing window, while another apply is running, instead of answering done with Developer Options still shown.
 - Pair without the Wireless debugging screen while another apply is running keeps the pairing window, so the daemon hides Developer Options when it ends.
 - A second Pair after a pairing window that ran out without being closed puts back the Developer Options state from before the first Pair, or the one set by hand since.
