@@ -913,6 +913,9 @@ check "wifi, extra fields after the address: trusted, address shown" eval 'outha
 wifi_info 'x, BSSID: aa:bb:cc:00:11:22, IP: /198.51.100.7, x' 'BSSID: 66:77:88:99:aa:bb, MAC: 12:34:56:78:9a:bc, IP: /192.0.2.23, SSID: "x, BSSID: aa:bb:cc:00:11:22, IP: /198.51.100.7, x"'
 OUT=$(svc --status)
 check "wifi, name after the fields holds a trusted BSSID: untrusted, no address" eval 'outhas WIFI_NET=untrusted && outhas WIFI_ADDR='
+wifi_info 'x, BSSID: 1, x' 'SSID: "x, BSSID: 1, x", BSSID: aa:bb:cc:00:11:22, MAC: 12:34:56:78:9a:bc, IP: /192.0.2.23'
+OUT=$(svc --status)
+check "wifi, allowed network whose name holds a BSSID label: untrusted" outhas WIFI_NET=untrusted
 wifi_info 'x, BSSID: aa:bb:cc:00:11:22, x' 'SSID: "x, BSSID: aa:bb:cc:00:11:22, x", MAC: 12:34:56:78:9a:bc, IP: /192.0.2.23'
 OUT=$(svc --status)
 check "wifi, no BSSID field, name holds a trusted BSSID: untrusted" outhas WIFI_NET=untrusted
