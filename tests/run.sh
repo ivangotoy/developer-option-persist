@@ -189,6 +189,14 @@ wf_curl_bounded() {
   return 0
 }
 check "workflow: every curl has --connect-timeout and --max-time" wf_curl_bounded
+# Two release runs must not overlap (both would pick the same versionCode): one
+# workflow-level concurrency group, a waiting run not cancelled.
+wf_one_at_a_time() {
+  _wf="$REPO/.forgejo/workflows/module-release.yml"
+  grep -qx 'concurrency:' "$_wf" && grep -qx '  group: module-release' "$_wf" &&
+    grep -qx '  cancel-in-progress: false' "$_wf"
+}
+check "workflow: one release run at a time (concurrency group, no cancel)" wf_one_at_a_time
 # Every step that runs git clone or git fetch (before module-ci.sh sets them)
 # has the git low-speed bound in its environment.
 wf_git_bounded() {

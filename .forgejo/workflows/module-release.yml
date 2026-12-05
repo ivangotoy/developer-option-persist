@@ -6,6 +6,11 @@ name: module-release
 on:
   workflow_dispatch:
 
+# one release at a time: a second run waits, so it reads the versionCode the first one published
+concurrency:
+  group: module-release
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: kernelsu-ci
