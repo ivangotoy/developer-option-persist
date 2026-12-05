@@ -79,14 +79,14 @@ check_keys() {
       eval "RES_$_ck_k=skip"
     done
     # A pairing window that ran out is closed here too.
-    [ -f "$PAIR_FILE" ] && ! pair_active && pair_end
+    pair_due "$1" && pair_end
     refresh_status
     unset _ck_k _ck_want _ck_need
     return 0
   fi
 
   lock_acquire "$APPLY_LOCK" 3 || return 1
-  [ -f "$PAIR_FILE" ] && ! pair_active && pair_end
+  pair_due "$1" && pair_end
   _ck_fresh=0
   for _ck_k in $1; do
     eval "_ck_want=\$CFG_$_ck_k"
@@ -271,6 +271,14 @@ check_keys() {
   refresh_status
   unset _ck_k _ck_want _ck_prev _ck_old _ck_need _ck_fresh _ck_cfg _ck_now
   return 0
+}
+
+# pair_due <keys> - a pairing window ran out and this check covers Developer
+# Options, so closing it here also hides them again. A check of other keys
+# leaves the file: pair_watch keeps the global keys due until one closes it.
+pair_due() {
+  case " $1 " in *" development_settings_enabled "*) ;; *) return 1 ;; esac
+  [ -f "$PAIR_FILE" ] && ! pair_active
 }
 
 # refresh_status - Not Working if any key failed; Working once every managed

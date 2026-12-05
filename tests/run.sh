@@ -988,6 +988,35 @@ check_keys "$KEYS"
 echo "dev=$(settings get global development_settings_enabled)"' "$M/service.sh" 2>&1)
 check "pair, no screen, apply lock busy: the daemon hides them when the window ends" eval 'outhas due=1 && outhas dev=0'
 
+# A run-out window with Developer Options managed is closed only by a check
+# that covers them: a check of other keys (none of them managed, or a
+# one-shot --config of a secure key) must not drop the window, or nothing
+# would hide Developer Options again.
+newcase wifi-pair-secure-first
+wifi up aa:bb:cc:00:11:22
+svc --config development_settings_enabled 0 >/dev/null
+svc --wifi-pair >/dev/null
+echo "1 0" >"$DOP_DATA_DIR/run/wifi-pair"
+pair_secure() {
+  sh -c 'set -- --status; . "$0" >/dev/null
+LIVE_CACHE=0
+load_config
+check_keys "$KEYS_SECURE"
+DG=0
+pair_watch
+echo "due=$DG"
+[ "$DG" = 1 ] && check_keys "$KEYS_GLOBAL"
+echo "dev=$(settings get global development_settings_enabled)"' "$M/service.sh" 2>&1
+}
+OUT=$(pair_secure)
+check "pair window over, first check of unmanaged secure keys: global keys due, then hidden" eval 'outhas due=1 && outhas dev=0'
+svc --wifi-pair >/dev/null
+echo "1 0" >"$DOP_DATA_DIR/run/wifi-pair"
+svc --config extended_power_menu 0 >/dev/null
+check "pair window over, one-shot --config of a secure key: window kept" test -f "$DOP_DATA_DIR/run/wifi-pair"
+OUT=$(pair_secure)
+check "pair window over, managed secure keys checked first: global keys due, then hidden" eval 'outhas due=1 && outhas dev=0 && test ! -f "$DOP_DATA_DIR/run/wifi-pair"'
+
 # The poll engine with a pairing window open: pair_cap must not clear the
 # loop's config fingerprint, or every tick reloads the config as changed.
 newcase poll-pair
