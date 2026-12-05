@@ -103,7 +103,9 @@ PY
 }
 
 # scenario NAME CONF_LINES VERSION FAIL - fork main (BASE) and upstream (one new commit)
-# from this tree, a build of their merge like the build step makes, then the release
+# from this tree, a build of their merge like the build step makes, then the release.
+# A `( set -e; ... )` fixture block is checked by its status on the next line, never as
+# `( ... ) || bad`: on the left of || bash turns set -e off and only the last step counts.
 scenario() {
   S="$W/$1"
   RC=99
@@ -145,7 +147,8 @@ scenario() {
     # UP_MERGED=1: upstream main is already in fork main (the state after a merge by hand)
     if [ -n "${UP_MERGED:-}" ]; then "$REAL_GIT" push -q "$S/upstream.git" main:refs/heads/main
     else "$REAL_GIT" push -q "$S/upstream.git" up:refs/heads/main; fi
-  ) || { bad "$1: fixture repos"; return 1; }
+  )
+  [ $? = 0 ] || { bad "$1: fixture repos"; return 1; }
   BASE=$("$REAL_GIT" -C "$S/seed" rev-parse main)
   # TIP_PUB=<versionCode>: main moves past the dispatched commit with an update.json of its own
   if [ -n "${TIP_PUB:-}" ]; then
@@ -156,7 +159,8 @@ scenario() {
         "$TIP_PUB" > .forgejo/update.json
       "$REAL_GIT" commit -q -am "example update.json"
       "$REAL_GIT" push -q "$S/origin.git" main:refs/heads/main
-    ) || { bad "$1: tip commit"; return 1; }
+    )
+    [ $? = 0 ] || { bad "$1: tip commit"; return 1; }
   fi
   # OFF_MAIN=1: dispatch a commit that is in the clone (branch side) but not on main
   RUN_BASE=$BASE
@@ -195,7 +199,8 @@ PY
     }
     . .forgejo/module-ci.conf
     build
-  ) || { bad "$1: build outputs"; return 1; }
+  )
+  [ $? = 0 ] || { bad "$1: build outputs"; return 1; }
   SRC=$(head -n1 "$S/src/.ci-out/src")
 
   rm -f "$S/port"
@@ -536,7 +541,8 @@ for _ in $(seq 100); do [ -f "$S/port" ] && break; sleep 0.1; done
   mkdir .forgejo
   printf 'UPSTREAM_URL=http://127.0.0.1:%s/upstream.git\nUPSTREAM_BRANCH=main\nbuild() { :; }\n' "$(cat "$S/port")" > .forgejo/module-ci.conf
   "$REAL_GIT" add -A && "$REAL_GIT" commit -q -m "example base"
-) || bad "stall: fixture repo"
+)
+[ $? = 0 ] || bad "stall: fixture repo"
 start=$SECONDS
 (cd "$S" && PATH="$S/bin:$PATH" env -u GIT_HTTP_LOW_SPEED_LIMIT GIT_HTTP_LOW_SPEED_TIME=3 SERVER_URL=http://127.0.0.1:1 \
   REPOSITORY="$REPOSITORY" BASE_SHA="$("$REAL_GIT" -C "$S/src" rev-parse HEAD)" \
@@ -586,7 +592,8 @@ chmod 755 "$S/bin/setpriv" "$S/bin/env" "$S/bin/chown"
   cp "$REPO/.forgejo/module-ci.sh" .forgejo/
   printf 'build() { export -p > "$OUT/build-user-env"; : > "$OUT/module.zip"; }\n' > .forgejo/module-ci.conf
   "$REAL_GIT" add -A && "$REAL_GIT" commit -q -m "example base"
-) || bad "build: fixture repo"
+)
+[ $? = 0 ] || bad "build: fixture repo"
 SECRET="$(printf 'example-sign-secret-%s' 7c1d)"
 (cd "$S" && env 'example.name=1' 'BASH_FUNC_example_fn%%=() {  :
 }' SHELLOPTS=braceexpand:hashall:interactive-comments \
