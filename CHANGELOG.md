@@ -28,6 +28,7 @@ All notable changes to Developer Options Persist are documented here.
 - A second Pair after a pairing window that ran out without being closed puts back the Developer Options state from before the first Pair, or the one set by hand since.
 - A pairing window that ran out is closed also when no setting is managed: Developer Options get their earlier state back, and the daemon no longer wakes every second for it.
 - The timed-check engine (`engine=poll`) no longer reloads the config on every check while a pairing window is open.
+- A pairing window that ran out while Developer Options are managed hidden is closed only by the check that hides them again: a check of other settings first (or changing one of them) no longer drops the window and leaves Developer Options shown.
 
 ---
 
