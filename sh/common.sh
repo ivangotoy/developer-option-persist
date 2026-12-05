@@ -1760,13 +1760,22 @@ mock_scan() {
     printf '%s %s %s\n' "$_ms_p" "$_ms_v" "$_ms_hit"
   done >"$_ms_tmp"
 
-  if [ -s "$_ms_tmp" ]; then
+  # One line per valid package, counted like the other writers do: a short
+  # cache (full /data) would hide apps until the next package change.
+  _ms_n=$(printf '%s\n' "$_ms_list" | {
+    _ms_c=0
+    while read -r _ms_a _; do
+      valid_pkg "${_ms_a#package:}" && _ms_c=$((_ms_c + 1))
+    done
+    echo "$_ms_c"
+  })
+  if [ -s "$_ms_tmp" ] && _lines_ok "$_ms_tmp" "$_ms_n"; then
     mv -f "$_ms_tmp" "$MOCK_CACHE"
     printf '%s\n' "$_ms_stamp" >"$MOCK_STAMP"
   fi
   rm -f "$_ms_tmp" 2>/dev/null
   rm -rf "$MOCK_SCAN_LOCK"
-  unset _ms_stamp _ms_list _ms_tmp _ms_o
+  unset _ms_stamp _ms_list _ms_tmp _ms_o _ms_n _ms_c _ms_a
   return 0
 }
 

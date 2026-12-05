@@ -501,6 +501,13 @@ lossy 'update_module_prop "Settings unavailable"'
 check "silent short write: update_module_prop keeps module.prop" eval 'cmp -s "$C/module.prop.before" "$M/module.prop" && test -z "$(find "$M" -name "module.prop.tmp.*")"'
 OUT=$(sh -c 'set -- --status; . "$0" >/dev/null; printf() { if [ -z "$_lp" ]; then _lp=1; return 0; fi; command printf "$@"; }; cmd_export' "$M/service.sh" 2>/dev/null)
 check "silent short write: --export answers error=write and leaves no file" eval 'outhas rc=1 && outhas error=write && test -z "$(ls -A "$DOP_EXPORT_DIR" 2>/dev/null)"'
+mkdir -p "$DOP_DATA_DIR/run"
+printf 'com.example.alpha 1 1\ncom.example.beta 1 0\n' >"$DOP_DATA_DIR/run/mock-scan"
+cp "$DOP_DATA_DIR/run/mock-scan" "$C/mock-scan.before"
+MODDIR="$M" sh -c '. "$MODDIR/sh/common.sh"; pm() { echo "package:com.example.alpha versionCode:2"; echo "package:com.example.beta versionCode:2"; }; dumpsys() { echo android.permission.ACCESS_MOCK_LOCATION; }; printf() { [ "$2" = com.example.alpha ] && return 0; command printf "$@"; }; mock_scan' >/dev/null 2>&1
+check "silent short write: mock_scan keeps the mock app cache" eval 'cmp -s "$C/mock-scan.before" "$DOP_DATA_DIR/run/mock-scan" && test ! -e "$DOP_DATA_DIR/run/mock-scan.stamp" && test -z "$(find "$DOP_DATA_DIR" -name "mock-scan.tmp.*")"'
+MODDIR="$M" sh -c '. "$MODDIR/sh/common.sh"; pm() { echo "package:com.example.alpha versionCode:2"; echo "package:com.example.beta versionCode:2"; }; dumpsys() { echo android.permission.ACCESS_MOCK_LOCATION; }; mock_scan' >/dev/null 2>&1
+check "mock_scan: a full write replaces the mock app cache" eval 'grep -qx "com.example.alpha 2 1" "$DOP_DATA_DIR/run/mock-scan" && grep -qx "com.example.beta 2 1" "$DOP_DATA_DIR/run/mock-scan" && test -e "$DOP_DATA_DIR/run/mock-scan.stamp"'
 
 newcase wfail-capture
 limited 0 common 'capture_originals'
