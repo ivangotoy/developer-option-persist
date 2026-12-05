@@ -27,6 +27,8 @@ TAG="$(sed -n 's/^version=//p' "$REPO/module.prop" | head -n1 | tr -d '\r' | sed
 TAG="$(printf '%s' "$TAG" | sed -E 's/[^A-Za-z0-9._-]+/-/g; s/-+/-/g; s/^-//; s/-$//')"
 case "$TAG" in v*) ;; *) TAG="v$TAG" ;; esac
 ZIP_NAME=developer-option-persist-$TAG.zip
+# the release-list parser of module-ci.sh, sliced out of the file by name
+eval "$(sed -n '/^release_list_vc() {/,/^}/p' "$REPO/.forgejo/module-ci.sh")"
 
 # version-manager shims (asdf, pyenv) need the real HOME, which the scenarios replace
 mkdir -p "$W/bin" "$W/py"
@@ -99,10 +101,12 @@ scenario() {
   (cd "$REPO" && tar -c --exclude=./.git --exclude=./.ci-out .) | tar -x -C "$S/seed"
   [ -n "$2" ] && printf '%s\n' "$2" >> "$S/seed/.forgejo/module-ci.conf"
   # the update.json main publishes before this release: versionCode 1, or PUB=<versionCode>,
-  # PUB=none (no file), PUB=bad (no versionCode in it); never the repo's live file
+  # PUB=none (no file), PUB=bad (no versionCode in it), PUB=garbage (not JSON); never the repo's
+  # live file
   case "${PUB:-1}" in
     none) rm -f "$S/seed/.forgejo/update.json" ;;
     bad) printf '{}\n' > "$S/seed/.forgejo/update.json" ;;
+    garbage) printf 'not json\n' > "$S/seed/.forgejo/update.json" ;;
     *) printf '{"version": "v0-ci1", "versionCode": %s, "zipUrl": "https://forge.example.invalid/v0-ci1.zip", "changelog": ""}\n' \
          "${PUB:-1}" > "$S/seed/.forgejo/update.json" ;;
   esac
@@ -129,6 +133,17 @@ scenario() {
     else "$REAL_GIT" push -q "$S/upstream.git" up:refs/heads/main; fi
   ) || { bad "$1: fixture repos"; return 1; }
   BASE=$("$REAL_GIT" -C "$S/seed" rev-parse main)
+  # TIP_PUB=<versionCode>: main moves past the dispatched commit with an update.json of its own
+  if [ -n "${TIP_PUB:-}" ]; then
+    (
+      set -e
+      cd "$S/seed"
+      printf '{"version": "v0-ci2", "versionCode": %s, "zipUrl": "https://forge.example.invalid/v0-ci2.zip", "changelog": ""}\n' \
+        "$TIP_PUB" > .forgejo/update.json
+      "$REAL_GIT" commit -q -am "example update.json"
+      "$REAL_GIT" push -q "$S/origin.git" main:refs/heads/main
+    ) || { bad "$1: tip commit"; return 1; }
+  fi
   # OFF_MAIN=1: dispatch a commit that is in the clone (branch side) but not on main
   RUN_BASE=$BASE
   if [ -n "${OFF_MAIN:-}" ]; then
@@ -171,6 +186,7 @@ PY
 
   rm -f "$S/port"
   FAKE_FORGE_FAIL="$4" FAKE_FORGE_HOLD="${HOLD:-}" FAKE_FORGE_HOLD2="${HOLD2:-}" FAKE_FORGE_FLAKY="${FLAKY:-}" FAKE_FORGE_MARK="$S/held" \
+    FAKE_FORGE_RELEASES="${RELEASES:-}" \
     python3 -I "$REPO/tests/fake-forge.py" "$S/port" "$S/requests" "$S/origin.git" "$REPOSITORY" &
   SERVER_PID=$!
   for _ in $(seq 100); do [ -f "$S/port" ] && break; sleep 0.1; done
@@ -189,6 +205,7 @@ PY
   RC=$?
   cp "$S/requests" "$S/requests.release" 2>/dev/null
   "$REAL_CURL" -fsS -o "$S/asset.zip" "$SERVER_URL/$REPOSITORY/releases/download/$TAG/$ZIP_NAME" 2>/dev/null || rm -f "$S/asset.zip"
+  "$REAL_CURL" -fsS -o "$S/list.json" "$SERVER_URL/api/v1/repos/$REPOSITORY/releases?limit=50" 2>/dev/null || rm -f "$S/list.json"
   kill "$SERVER_PID" 2>/dev/null
   wait "$SERVER_PID" 2>/dev/null
   SERVER_PID=""
@@ -226,6 +243,27 @@ retry_reads_only() {
   [ "$gets" -ge "${1:-1}" ]
 }
 not_published() { ! grep -q '^PATCH ' "$S/calls"; }
+# seed_releases FILE ID:DRAFT:CODE... - the releases the fake forge holds from the start, with the
+# body layout module-ci.sh writes. DRAFT is draft or pub; CODE "-" = no body, "near" = lines that
+# only look like the versionCode line.
+seed_releases() {
+  local f=$1; shift
+  python3 -I - "$f" "$@" <<'PY'
+import json, sys
+out = []
+for spec in sys.argv[2:]:
+    i, draft, code = spec.split(":")
+    if code == "-":
+        body = None
+    elif code == "near":
+        body = "Built by module-release #%s from 0123456789ab (example).\nversionCode: 990\nold versionCode 991\nversionCode 992x" % i
+    else:
+        body = ("Built by module-release #%s from 0123456789ab (example/upstream@main 0123456789ab).\nversionCode %s\n"
+                "sha256 %s  example-v0-ci%s.zip\nupdateJson https://forge.example.invalid/update.json") % (i, code, "0" * 64, i)
+    out.append({"id": int(i), "tag_name": "v0-ci%s" % i, "draft": draft == "draft", "body": body})
+json.dump(out, open(sys.argv[1], "w"))
+PY
+}
 
 conf_offset() { local v; v=$(sed -n 's/^VERSION_CODE_OFFSET=//p' "$REPO/.forgejo/module-ci.conf" | head -n1); echo "${v:-0}"; }
 BUILT_VC=$(sed -n 's/^versionCode=//p' "$REPO/module.prop" | head -n1)
@@ -237,6 +275,7 @@ A=/api/v1/repos/$REPOSITORY
 scenario release "" "" ""
 check "release: exits 0" [ "$RC" = 0 ]
 cat > "$S/want" <<EOF
+GET $A/releases?limit=50 auth
 GET $A/releases/tags/$TAG auth
 GET $A/tags/$TAG auth
 POST $A/releases auth
@@ -259,6 +298,7 @@ check "release: published asset carries the forge updateJson" bash -c '[ "$(sed 
 # the fork releases above the upstream build it replaces (VERSION_CODE_OFFSET=2, VERSION_CODE_FLOOR=13)
 check "release: zip versionCode is module.prop's + 2 ($((BUILT_VC + 2)))" bash -c '[ "$(sed -n "s/^versionCode=//p" <<<"$1")" = "$2" ]' _ "$(zip_prop "$S/asset.zip")" "$((BUILT_VC + 2))"
 check "release: update.json versionCode is module.prop's + 2 ($((BUILT_VC + 2)))" [ "$(origin_show .forgejo/update.json | json_get versionCode)" = "$((BUILT_VC + 2))" ]
+check "release: its body carries the versionCode the next release reads" [ "$(release_list_vc < "$S/list.json" 2>/dev/null)" = "$VC" ]
 check "release: root module.prop untouched without SYNC_ROOT_PROP" bash -c '[ "$1" = "$2" ]' _ "$(origin_show module.prop)" "$(cat "$REPO/module.prop")"
 
 check "release: token in no curl or git argv" no_token_in_argv
@@ -388,18 +428,59 @@ check "versionCode $BUILT_VC again: exits non-zero" [ "$RC" != 0 ]
 check "versionCode $BUILT_VC again: stops before the draft" not grep -q "^POST $A/releases" "$S/calls"
 check "versionCode $BUILT_VC again: says why" grep -q "versionCode $BUILT_VC is below the floor $((BUILT_VC + 1))" "$S/out"
 
-# ---------- versionCode against the one update.json in main publishes ----------
+# ---------- versionCode: above main's update.json and above every published release ----------
+# released_as CODE: exit 0, and update.json in main and the published asset carry CODE
 
+released_as() {
+  [ "$RC" = 0 ] && [ "$(origin_show .forgejo/update.json | json_get versionCode)" = "$1" ] &&
+    [ "$(zip_prop "$S/asset.zip" | sed -n 's/^versionCode=//p')" = "$1" ]
+}
+on_top_of_tip() { released_as "$1" && [ "$("$REAL_GIT" --git-dir "$S/origin.git" rev-parse main^^ 2>/dev/null)" = "$BASE" ]; }
+not_raised() { released_as "$1" && ! grep -q "releasing as" "$S/out"; }
+parses_to() { [ "$(printf '%s' "$2" | release_list_vc 2>/dev/null)" = "$1" ]; }
+refused() { ! printf '%s' "$1" | release_list_vc >/dev/null 2>&1; }
+nothing_published() {
+  [ "$RC" != 0 ] && ! grep -q "^POST $A/releases\|^PATCH " "$S/calls" &&
+    [ "$("$REAL_GIT" --git-dir "$S/origin.git" rev-parse main 2>/dev/null)" = "$BASE" ] && tmp_empty
+}
 PUB=$VC scenario published-same "" "" ""
-check "versionCode $VC already published: exits non-zero" [ "$RC" != 0 ]
-check "versionCode $VC already published: stops before the draft" not grep -q "^POST $A/releases" "$S/calls"
-check "versionCode $VC already published: says why" grep -qF "versionCode $VC is not above $VC, which .forgejo/update.json in main publishes now" "$S/out"
+check "versionCode $VC already published by main: released as $((VC + 1))" released_as "$((VC + 1))"
+check "versionCode $VC already published by main: says so" grep -qF "versionCode $VC is not above $VC (.forgejo/update.json in main $VC, highest release 0): releasing as $((VC + 1))" "$S/out"
+UP_MERGED=1 TIP_PUB=$VC scenario tip-moved "" "" ""
+check "main moved past the dispatched commit with versionCode $VC: released as $((VC + 1)) on top of it" on_top_of_tip "$((VC + 1))"
+seed_releases "$W/redispatch.json" 4:pub:$((VC - 2)) 5:pub:"$VC"
+PUB=$((VC - 1)) RELEASES="$W/redispatch.json" scenario redispatch "" "" ""
+check "a release with versionCode $VC published, its update.json commit lost: the next one is $((VC + 1))" released_as "$((VC + 1))"
+seed_releases "$W/list-max.json" 3:pub:$((VC + 3)) 4:pub:- 5:draft:$((VC + 9)) 6:pub:near 8:pub:$((VC + 1))
+PUB=$((VC - 1)) RELEASES="$W/list-max.json" scenario list-max "" "" ""
+check "release list max $((VC + 3)) (not the newest release; drafts and look-alike lines left out): released as $((VC + 4))" released_as "$((VC + 4))"
+seed_releases "$W/below.json" 2:pub:$((VC - 2)) 3:pub:$((VC - 1))
+PUB=$((VC - 1)) RELEASES="$W/below.json" scenario no-raise "" "" ""
+check "update.json and the release list both at $((VC - 1)): released as $VC, nothing raised" not_raised "$VC"
+FLAKY=list scenario flaky-list "" "" ""
+check "release list answered 500 once: released as $VC" released_as "$VC"
+scenario list-unreadable "" "" list
+check "release list unreadable: nothing published, main not moved, header file removed" nothing_published
+check "release list unreadable: says why" grep -qF "the release list of $REPOSITORY is unreadable" "$S/out"
+scenario list-garbage "" "" list-garbage
+check "release list not JSON: nothing published, main not moved, header file removed" nothing_published
 PUB=$((VC - 1)) scenario published-lower "" "" ""
 check "versionCode $VC over a published $((VC - 1)): released" bash -c '[ "$1" = 0 ] && [ "$2" = "$3" ]' _ "$RC" "$(origin_show .forgejo/update.json | json_get versionCode)" "$VC"
 PUB=none scenario published-none "" "" ""
 check "no update.json in main yet (first release): released" [ "$RC" = 0 ]
 PUB=bad scenario published-bad "" "" ""
 check "update.json in main without a versionCode: stops before the draft and says why" bash -c '[ "$1" != 0 ] && ! grep -q "^POST $2/releases" "$3" && grep -qF ".forgejo/update.json in main has no readable versionCode" "$4"' _ "$RC" "$A" "$S/calls" "$S/out"
+PUB=garbage scenario published-garbage "" "" ""
+check "update.json in main not JSON: nothing published" nothing_published
+PUB='"7"' scenario published-string "" "" ""
+check "update.json in main with a versionCode that is not a JSON integer: nothing published" nothing_published
+
+# the parser on its own: drafts and missing bodies left out, CRLF bodies read, anything but a list refused
+check "release_list_vc: the highest code of the published releases" parses_to 12 \
+  '[{"id": 2, "draft": false, "body": "x\r\nversionCode 12\r\ny"}, {"id": 3, "draft": true, "body": "versionCode 99"}, {"id": 4, "draft": false, "body": null}]'
+check "release_list_vc: an empty list is 0" parses_to 0 '[]'
+check "release_list_vc: an error object is refused" refused '{"message": "x"}'
+check "release_list_vc: text is refused" refused 'not json'
 
 # ---------- dispatched commit not on main ----------
 

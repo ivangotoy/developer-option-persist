@@ -12,8 +12,11 @@ or =tag (the tag read of a published release) holds that request: it touches FAK
 a test can signal the release script while the request is in flight, and answers 500 after 30 s.
 FAKE_FORGE_HOLD2=draft-read holds the read of a release's draft state for 3 s (touching
 FAKE_FORGE_MARK.2) and then answers it as usual: a second signal can reach the cleanup mid-request.
-FAKE_FORGE_FLAKY=draft-read or =asset-read answers the first such read with 500 and a JSON body
-(a transient error that a retry gets past), and every later one as usual.
+FAKE_FORGE_FLAKY=draft-read, =asset-read or =list answers the first such read with 500 and a JSON
+body (a transient error that a retry gets past), and every later one as usual.
+FAKE_FORGE_RELEASES names a JSON file of releases the forge holds from the start, in the API's
+shape (id, tag_name, draft, body). FAKE_FORGE_FAIL=list answers the release list with 500,
+=list-garbage with 200 and a body that is not JSON.
 """
 import json
 import os
@@ -33,6 +36,11 @@ API = f"/api/v1/repos/{REPO}"
 releases = {}
 assets = {}
 next_id = [1]
+if os.environ.get("FAKE_FORGE_RELEASES"):
+    for r in json.load(open(os.environ["FAKE_FORGE_RELEASES"])):
+        releases[r["id"]] = {"id": r["id"], "tag": r["tag_name"], "target": "main", "draft": r["draft"],
+                             "name": r["tag_name"], "body": r["body"]}
+    next_id[0] = max(releases, default=0) + 1
 
 
 def multipart_file(body, ctype):
@@ -81,6 +89,17 @@ class Handler(BaseHTTPRequestHandler):
                                 "auth": self.headers.get("Authorization"), "size": len(body)}) + "\n")
         p, m = url.path, self.command
         base = f"http://127.0.0.1:{self.server.server_port}"
+        if m == "GET" and p == API + "/releases":
+            if self.flaky("list"):
+                return
+            if FAIL == "list":
+                return self.reply(500, {"message": "forced failure"})
+            if FAIL == "list-garbage":
+                return self.reply(200, b"<html>not a release list</html>", "text/html")
+            limit = int(parse_qs(url.query).get("limit", ["30"])[0])
+            out = [{"id": r["id"], "tag_name": r["tag"], "draft": r["draft"], "prerelease": False, "body": r["body"]}
+                   for r in sorted(releases.values(), key=lambda r: -r["id"])]
+            return self.reply(200, out[:limit])
         if m == "GET" and p.startswith(API + "/releases/tags/"):
             tag = p.rsplit("/", 1)[1]
             r = [x for x in releases.values() if x["tag"] == tag and not x["draft"]]

@@ -17,9 +17,11 @@
 # Per-repo settings: .forgejo/module-ci.conf (sourced shell)
 #   UPSTREAM_URL, UPSTREAM_BRANCH   upstream merged into main ("" = none)
 #   ZIP_PREFIX                      release zip name prefix
-#   VERSION_CODE_FLOOR              lowest versionCode allowed to release (it must also be above
-#                                   the versionCode that UPDATE_JSON_PATH in main publishes)
-#   VERSION_CODE_OFFSET             added to the built versionCode (default 0)
+#   VERSION_CODE_FLOOR              lowest versionCode allowed to release
+#   VERSION_CODE_OFFSET             added to the built versionCode (default 0); a result not above
+#                                   the versionCode that UPDATE_JSON_PATH in main publishes or
+#                                   the highest one of a published release is raised to one
+#                                   above the higher of the two
 #   UPDATE_JSON_PATH                update.json path in main (default .forgejo/update.json)
 #   SYNC_ROOT_PROP                  fork-owned module.prop in main kept at the released version
 #   CHANGELOG_PATH                  changelog file in the tree ("" = none)
@@ -51,6 +53,22 @@ sedq() { printf '%s' "$1" | sed 's/[\\|&]/\\&/g'; }  # text for the replacement 
 jget() { python3 -I -c 'import json,sys;d=json.load(sys.stdin)
 for k in sys.argv[1].split("."): d=d[int(k)] if k.isdigit() else d[k]
 print(d)' "$1"; }
+# release_list_vc - the highest "versionCode N" line (module-ci.sh writes it into every release
+# body) of the published (non-draft) releases in a release list on stdin, 0 when none has one;
+# fails on anything but a JSON list
+release_list_vc() {
+    python3 -I -c 'import json, re, sys
+d = json.load(sys.stdin)
+if not isinstance(d, list):
+    sys.exit("not a release list")
+vc = 0
+for r in d:
+    if not isinstance(r, dict) or r.get("draft"):
+        continue
+    for m in re.finditer(r"^versionCode ([0-9]+)[ \t\r]*$", r.get("body") or "", re.M):
+        vc = max(vc, int(m.group(1)))
+print(vc)'
+}
 pack_paths() { (cd "$WORK" && zip -qr9 -X "$OUT/module.zip" "$@" -x '*/.gitkeep'); }
 load_conf() {
     UPSTREAM_URL="" UPSTREAM_BRANCH="" ZIP_PREFIX="${REPOSITORY#*/}" VERSION_CODE_FLOOR=0 VERSION_CODE_OFFSET=0
@@ -197,11 +215,22 @@ case "$BUILT_VC" in ''|*[!0-9]*) die "built versionCode '$BUILT_VC' is not a num
 VERSION="$(printf '%s' "$BUILT_VERSION" | sed -E 's/-(fork|ci)[0-9]+$//')-ci$RUN_NUMBER"
 VC=$((BUILT_VC + VERSION_CODE_OFFSET))
 [ "$VC" -ge "$VERSION_CODE_FLOOR" ] || die "versionCode $VC is below the floor $VERSION_CODE_FLOOR"
-# a root manager offers an update only for a versionCode above the one it already has
+# A root manager offers an update only for a versionCode above the one it already has: above
+# the one main's update.json publishes (main's tip, also when it moved past the dispatched
+# commit) and above every published release (one whose update.json commit failed is not in
+# main). Codes only grow, so the newest 50 releases hold the highest.
+PUB_VC=0
 if git cat-file -e "HEAD:$UPDATE_JSON_PATH" 2>/dev/null; then
-    PUB_VC="$(git show "HEAD:$UPDATE_JSON_PATH" | jget versionCode 2>/dev/null || true)"
+    PUB_VC="$(git show "HEAD:$UPDATE_JSON_PATH" | python3 -I -c 'import json, sys
+v = json.load(sys.stdin)["versionCode"]
+print(v if type(v) is int and v >= 0 else "")' 2>/dev/null || true)"
     case "$PUB_VC" in ''|*[!0-9]*) die "$UPDATE_JSON_PATH in main has no readable versionCode" ;; esac
-    [ "$VC" -gt "$PUB_VC" ] || die "versionCode $VC is not above $PUB_VC, which $UPDATE_JSON_PATH in main publishes now"
+fi
+REL_VC="$(api GET "/releases?limit=50" | release_list_vc)" || die "the release list of $REPOSITORY is unreadable"
+TOP_VC=$((PUB_VC > REL_VC ? PUB_VC : REL_VC))
+if [ "$VC" -le "$TOP_VC" ]; then
+    log "versionCode $VC is not above $TOP_VC ($UPDATE_JSON_PATH in main $PUB_VC, highest release $REL_VC): releasing as $((TOP_VC + 1))"
+    VC=$((TOP_VC + 1))
 fi
 TAG="$(printf '%s' "$VERSION" | sed -E 's/[^A-Za-z0-9._-]+/-/g; s/-+/-/g; s/^-//; s/-$//')"
 case "$TAG" in v*) ;; *) TAG="v$TAG" ;; esac
