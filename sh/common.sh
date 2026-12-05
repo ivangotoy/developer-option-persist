@@ -1577,20 +1577,23 @@ update_module_prop() {
   _up_new="$_up_base - $1"
   if [ "$_up_new" != "$_up_cur" ]; then
     _up_tmp="$MODULE_PROP.tmp.$$"
+    _up_ok=1
+    _up_n=0
     while IFS= read -r _up_l; do
       case "$_up_l" in
-        description=*) printf 'description=%s\n' "$_up_new" ;;
-        *) printf '%s\n' "$_up_l" ;;
+        description=*) printf 'description=%s\n' "$_up_new" && _up_n=$((_up_n + 1)) || _up_ok=0 ;;
+        *) printf '%s\n' "$_up_l" && _up_n=$((_up_n + 1)) || _up_ok=0 ;;
       esac
     done <"$MODULE_PROP" >"$_up_tmp" 2>/dev/null
-    if [ -s "$_up_tmp" ]; then
+    # A short module.prop (full /data) would lose the module's id or name.
+    if [ "$_up_ok" -eq 1 ] && [ -s "$_up_tmp" ] && _lines_ok "$_up_tmp" "$_up_n"; then
       mv -f "$_up_tmp" "$MODULE_PROP" 2>/dev/null
       log_debug "module.prop status -> $1"
     else
       rm -f "$_up_tmp" 2>/dev/null
     fi
   fi
-  unset _up_cur _up_base _up_new _up_tmp _up_l _up_s _up_ifs
+  unset _up_cur _up_base _up_new _up_tmp _up_l _up_s _up_ifs _up_ok _up_n
   return 0
 }
 

@@ -496,6 +496,9 @@ cp "$C/original.before" "$DOP_DATA_DIR/original"
 lossy 'ensure_touched'
 check "silent short write: ensure_touched leaves no short managed list" test ! -e "$DOP_DATA_DIR/managed"
 check "silent short write: no temp files left" test -z "$(find "$DOP_DATA_DIR" -name '*.tmp.*')"
+cp "$M/module.prop" "$C/module.prop.before"
+lossy 'update_module_prop "Settings unavailable"'
+check "silent short write: update_module_prop keeps module.prop" eval 'cmp -s "$C/module.prop.before" "$M/module.prop" && test -z "$(find "$M" -name "module.prop.tmp.*")"'
 
 newcase wfail-capture
 limited 0 common 'capture_originals'
