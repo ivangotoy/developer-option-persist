@@ -919,6 +919,9 @@ check "wifi, no BSSID field, name holds a trusted BSSID: untrusted" outhas WIFI_
 wifi_info 'x, BSSID: aa:bb:cc:00:11:22, x' 'BSSID: 02:00:00:00:00:00, MAC: 12:34:56:78:9a:bc, IP: /192.0.2.23, SSID: "x, BSSID: aa:bb:cc:00:11:22, x"'
 OUT=$(svc --status)
 check "wifi, BSSID hidden (02:00:00:00:00:00), name after it holds a trusted BSSID: untrusted" outhas WIFI_NET=untrusted
+wifi_info 'x, BSSID: aa:bb:cc:00:11:22, IP: /198.51.100.7, x' 'MAC: 12:34:56:78:9a:bc, Security type: 2'
+OUT=$(svc --status)
+check "wifi, no SSID, BSSID or IP field, name holds both: untrusted, no address" eval 'outhas WIFI_NET=untrusted && outhas WIFI_ADDR='
 wifi_info Lab 'SSID: "Lab", MAC: 12:34:56:78:9a:bc, IP: /192.0.2.23, Security type: 2'
 OUT=$(svc --status)
 check "wifi, no BSSID field: untrusted" outhas WIFI_NET=untrusted

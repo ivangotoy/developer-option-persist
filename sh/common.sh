@@ -404,28 +404,35 @@ wifi_net() {
     *) WIFI_NET=unknown; unset _wn; return 0 ;;
   esac
   # The network name (any text) is in both lines and can hold "BSSID: " or
-  # "IP: /", and the order of the WifiInfo fields is not fixed: from "is
-  # connected to" to the end of the first WifiInfo line, a field is read
-  # only when its label occurs there once. Only a whole BSSID is looked up
-  # in the key store.
-  _wl=""
+  # "IP: /", and the order of the WifiInfo fields is not fixed: a field is
+  # read from the first WifiInfo line only, and only when its label occurs
+  # once from "is connected to" to the end of that line. Only a whole BSSID
+  # is looked up in the key store.
+  _wo="" _wl=""
   case "$_wn" in
     *"is connected to"*"${_NL}WifiInfo: "*)
-      _wl=${_wn#*"is connected to"}
-      _wh=${_wl#*"${_NL}WifiInfo: "}
-      _wl="${_wl%%"${_NL}WifiInfo: "*} ${_wh%%"$_NL"*}" ;;
+      _wo=${_wn#*"is connected to"}
+      _wl=${_wo#*"${_NL}WifiInfo: "}
+      _wl=${_wl%%"$_NL"*}
+      _wo=${_wo%%"${_NL}WifiInfo: "*} ;;
   esac
-  case "$_wl" in
+  case "$_wo $_wl" in
     *"BSSID: "*"BSSID: "*) ;;
-    *"BSSID: "*)
-      WIFI_BSSID=${_wl#*BSSID: }
-      WIFI_BSSID=${WIFI_BSSID%%,*} ;;
+    *)
+      case "$_wl" in
+        *"BSSID: "*)
+          WIFI_BSSID=${_wl#*BSSID: }
+          WIFI_BSSID=${WIFI_BSSID%%,*} ;;
+      esac ;;
   esac
-  case "$_wl" in
+  case "$_wo $_wl" in
     *"IP: /"*"IP: /"*) ;;
-    *"IP: /"*)
-      WIFI_IP=${_wl#*IP: /}
-      WIFI_IP=${WIFI_IP%%,*} ;;
+    *)
+      case "$_wl" in
+        *"IP: /"*)
+          WIFI_IP=${_wl#*IP: /}
+          WIFI_IP=${WIFI_IP%%,*} ;;
+      esac ;;
   esac
   case "$WIFI_IP" in *[!0-9.]* | '') WIFI_IP="" ;; esac
   WIFI_NET=untrusted
@@ -436,7 +443,7 @@ wifi_net() {
       grep -qiF "$WIFI_BSSID" "$ADB_KEYSTORE" 2>/dev/null && WIFI_NET=trusted ;;
     *) WIFI_BSSID="" ;;
   esac
-  unset _wn _wl _wh
+  unset _wn _wo _wl _wh
   return 0
 }
 
