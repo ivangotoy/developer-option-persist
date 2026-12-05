@@ -12,6 +12,8 @@ or =tag (the tag read of a published release) holds that request: it touches FAK
 a test can signal the release script while the request is in flight, and answers 500 after 30 s.
 FAKE_FORGE_HOLD2=draft-read holds the read of a release's draft state for 3 s (touching
 FAKE_FORGE_MARK.2) and then answers it as usual: a second signal can reach the cleanup mid-request.
+FAKE_FORGE_FLAKY=draft-read or =asset-read answers the first such read with 500 and a JSON body
+(a transient error that a retry gets past), and every later one as usual.
 """
 import json
 import os
@@ -25,6 +27,8 @@ PORT_FILE, LOG_FILE, ORIGIN, REPO = sys.argv[1:5]
 FAIL = os.environ.get("FAKE_FORGE_FAIL", "")
 HOLD = os.environ.get("FAKE_FORGE_HOLD", "")
 HOLD2 = os.environ.get("FAKE_FORGE_HOLD2", "")
+FLAKY = os.environ.get("FAKE_FORGE_FLAKY", "")
+flaked = set()
 API = f"/api/v1/repos/{REPO}"
 releases = {}
 assets = {}
@@ -60,6 +64,13 @@ class Handler(BaseHTTPRequestHandler):
         open(os.environ["FAKE_FORGE_MARK"], "w").close()
         time.sleep(30)
         return self.reply(500, {"message": "held request"})
+
+    def flaky(self, kind):
+        if FLAKY != kind or kind in flaked:
+            return False
+        flaked.add(kind)
+        self.reply(500, {"message": "transient failure"})
+        return True
 
     def handle_any(self):
         n = int(self.headers.get("Content-Length") or 0)
@@ -105,10 +116,14 @@ class Handler(BaseHTTPRequestHandler):
             assets[aid] = {"release": rid, "name": name, "data": multipart_file(body, self.headers["Content-Type"])}
             return self.reply(201, {"id": aid})
         if len(parts) == 5 and parts[3] == "assets" and m == "GET":
+            if self.flaky("asset-read"):
+                return
             a = assets[int(parts[4])]
             tag = releases[a["release"]]["tag"]
             return self.reply(200, {"id": int(parts[4]), "browser_download_url": f"{base}/{REPO}/releases/download/{tag}/{a['name']}"})
         if len(parts) == 3 and m == "GET":
+            if self.flaky("draft-read"):
+                return
             if HOLD2 == "draft-read":
                 open(os.environ["FAKE_FORGE_MARK"] + ".2", "w").close()
                 time.sleep(3)

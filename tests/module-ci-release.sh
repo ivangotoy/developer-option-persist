@@ -170,7 +170,7 @@ PY
   SRC=$(head -n1 "$S/src/.ci-out/src")
 
   rm -f "$S/port"
-  FAKE_FORGE_FAIL="$4" FAKE_FORGE_HOLD="${HOLD:-}" FAKE_FORGE_HOLD2="${HOLD2:-}" FAKE_FORGE_MARK="$S/held" \
+  FAKE_FORGE_FAIL="$4" FAKE_FORGE_HOLD="${HOLD:-}" FAKE_FORGE_HOLD2="${HOLD2:-}" FAKE_FORGE_FLAKY="${FLAKY:-}" FAKE_FORGE_MARK="$S/held" \
     python3 -I "$REPO/tests/fake-forge.py" "$S/port" "$S/requests" "$S/origin.git" "$REPOSITORY" &
   SERVER_PID=$!
   for _ in $(seq 100); do [ -f "$S/port" ] && break; sleep 0.1; done
@@ -288,6 +288,15 @@ check "upload failure: nothing published" not_published
 check "upload failure: token in no curl or git argv" no_token_in_argv
 check "upload failure: header file removed" tmp_empty
 check "upload failure: main not moved" [ "$("$REAL_GIT" --git-dir "$S/origin.git" rev-parse main 2>/dev/null)" = "$BASE" ]
+
+# ---------- a read that a retry gets past (transient 500 with a JSON body) ----------
+# The retried read must hand the parser the final answer only, not the error body before it.
+
+FLAKY=asset-read scenario flaky-asset-read "" "" ""
+check "asset read answered 500 once: released" bash -c '[ "$1" = 0 ] && [ "$(grep -c "^GET $2/releases/1/assets/100 auth$" "$3")" = 2 ]' _ "$RC" "$A" "$S/calls"
+FLAKY=draft-read scenario flaky-draft-read "" "" upload
+check "draft-state read answered 500 once after a failed upload: draft still deleted" grep -qx "DELETE $A/releases/1 auth" "$S/calls"
+check "draft-state read answered 500 once after a failed upload: header file removed" tmp_empty
 
 # ---------- failure of the publish call ----------
 

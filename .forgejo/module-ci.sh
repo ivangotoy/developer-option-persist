@@ -140,11 +140,20 @@ trap 'rm -rf "$AUTH_DIR"' EXIT
 AUTH_H="$AUTH_DIR/header"
 (umask 077; printf 'Authorization: token %s\n' "$RELEASE_TOKEN" > "$AUTH_H")
 auth() { printf 'Authorization: token %s' "$RELEASE_TOKEN"; }
-# Only reads are retried: a retried POST/PATCH/DELETE can repeat a change the forge made
+# Only reads are retried: a retried POST/PATCH/DELETE can repeat a change the forge made. A read
+# goes to a file, which curl starts again on every try, and then to stdout: on a pipe the error
+# body of a failed try would come before the answer of the retry.
 api() {
-    local m="$1" p="$2" r=""; shift 2
-    case "$m" in GET|HEAD) r="--retry 3" ;; esac
-    curl -sS --connect-timeout 30 --max-time 600 --fail-with-body $r -X "$m" -H "@$AUTH_H" "$@" "$API$p"
+    local m="$1" p="$2" rc=0; shift 2
+    case "$m" in
+        GET|HEAD)
+            rm -f "$AUTH_DIR/reply"
+            curl -sS --connect-timeout 30 --max-time 600 --fail-with-body --retry 3 -X "$m" -H "@$AUTH_H" \
+                -o "$AUTH_DIR/reply" "$@" "$API$p" || rc=$?
+            cat "$AUTH_DIR/reply" 2>/dev/null || true
+            return "$rc" ;;
+    esac
+    curl -sS --connect-timeout 30 --max-time 600 --fail-with-body -X "$m" -H "@$AUTH_H" "$@" "$API$p"
 }
 http_code() { curl -sS --connect-timeout 30 --max-time 600 -o /dev/null -w '%{http_code}' -H "@$AUTH_H" "$API$1"; }
 git_auth() {
