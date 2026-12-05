@@ -897,7 +897,37 @@ wifi_named 'x, IP: /198.51.100.7, x' aa:bb:cc:00:11:22
 echo 1 >"$FAKE/settings/global/adb_wifi_enabled"
 echo 37145 >"$FAKE/props/service.adb.tls.port"
 OUT=$(svc --status)
-check "wifi, network named with an address: the real address shown" eval 'outhas WIFI_NET=trusted && outhas WIFI_ADDR=192.0.2.23:37145'
+check "wifi, network named with an address: that address not shown" eval 'outhas WIFI_NET=trusted && outhas WIFI_ADDR='
+# The order of the WifiInfo fields is not fixed: wifi_info <name> <fields>
+# writes a WifiInfo line with the fields as given. A label that occurs more
+# than once (the name holds it) is not read, wherever the name sits.
+wifi_info() {
+  printf 'Wifi is enabled\nWifi is connected to "%s"\nWifiInfo: %s\n' "$1" "$2" >"$FAKE/wifi-status"
+}
+wifi_info Lab 'IP: /192.0.2.23, Security type: 2, BSSID: aa:bb:cc:00:11:22, MAC: 12:34:56:78:9a:bc, SSID: "Lab"'
+OUT=$(svc --status)
+check "wifi, fields in another order: trusted, address shown" eval 'outhas WIFI_NET=trusted && outhas WIFI_ADDR=192.0.2.23:37145'
+wifi_info Lab 'SSID: "Lab", BSSID: aa:bb:cc:00:11:22, MAC: 12:34:56:78:9a:bc, IP: /192.0.2.23, Security type: 2, Supplicant state: COMPLETED, RSSI: -50, Link speed: 433Mbps, Frequency: 5180MHz, Net ID: 0, Metered hint: false, score: 60, FQDN: <none>, Provider friendly name: <none>'
+OUT=$(svc --status)
+check "wifi, extra fields after the address: trusted, address shown" eval 'outhas WIFI_NET=trusted && outhas WIFI_ADDR=192.0.2.23:37145'
+wifi_info 'x, BSSID: aa:bb:cc:00:11:22, IP: /198.51.100.7, x' 'BSSID: 66:77:88:99:aa:bb, MAC: 12:34:56:78:9a:bc, IP: /192.0.2.23, SSID: "x, BSSID: aa:bb:cc:00:11:22, IP: /198.51.100.7, x"'
+OUT=$(svc --status)
+check "wifi, name after the fields holds a trusted BSSID: untrusted, no address" eval 'outhas WIFI_NET=untrusted && outhas WIFI_ADDR='
+wifi_info 'x, BSSID: aa:bb:cc:00:11:22, x' 'SSID: "x, BSSID: aa:bb:cc:00:11:22, x", MAC: 12:34:56:78:9a:bc, IP: /192.0.2.23'
+OUT=$(svc --status)
+check "wifi, no BSSID field, name holds a trusted BSSID: untrusted" outhas WIFI_NET=untrusted
+wifi_info 'x, BSSID: aa:bb:cc:00:11:22, x' 'BSSID: 02:00:00:00:00:00, MAC: 12:34:56:78:9a:bc, IP: /192.0.2.23, SSID: "x, BSSID: aa:bb:cc:00:11:22, x"'
+OUT=$(svc --status)
+check "wifi, BSSID hidden (02:00:00:00:00:00), name after it holds a trusted BSSID: untrusted" outhas WIFI_NET=untrusted
+wifi_info Lab 'SSID: "Lab", MAC: 12:34:56:78:9a:bc, IP: /192.0.2.23, Security type: 2'
+OUT=$(svc --status)
+check "wifi, no BSSID field: untrusted" outhas WIFI_NET=untrusted
+wifi_info Lab 'SSID: "Lab", BSSID: 02:00:00:00:00:00, IP: /192.0.2.23'
+OUT=$(svc --status)
+check "wifi, BSSID hidden (02:00:00:00:00:00): untrusted" outhas WIFI_NET=untrusted
+echo 0 >"$FAKE/settings/global/adb_wifi_enabled"
+OUT=$(svc --apply)
+check "wifi, BSSID hidden (02:00:00:00:00:00): left off" test "$(sget global adb_wifi_enabled)" = 0
 
 # --wifi-pair-done answers busy when Developer Options could not be hidden
 # again (the apply lock is held), and keeps the window for the next try.

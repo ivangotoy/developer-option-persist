@@ -403,23 +403,28 @@ wifi_net() {
     *"Wifi is"*) unset _wn; return 0 ;;
     *) WIFI_NET=unknown; unset _wn; return 0 ;;
   esac
-  # The network name (any text) comes before the BSSID and the IP in both
-  # lines, so they are read from the WifiInfo line, after its last
-  # "BSSID: " and "IP: /". Only a whole BSSID is looked up in the key store.
+  # The network name (any text) is in both lines and can hold "BSSID: " or
+  # "IP: /", and the order of the WifiInfo fields is not fixed: from "is
+  # connected to" to the end of the first WifiInfo line, a field is read
+  # only when its label occurs there once. Only a whole BSSID is looked up
+  # in the key store.
   _wl=""
   case "$_wn" in
-    *"${_NL}WifiInfo: "*)
-      _wl=${_wn#*"${_NL}WifiInfo: "}
-      _wl=${_wl%%"$_NL"*} ;;
+    *"is connected to"*"${_NL}WifiInfo: "*)
+      _wl=${_wn#*"is connected to"}
+      _wh=${_wl#*"${_NL}WifiInfo: "}
+      _wl="${_wl%%"${_NL}WifiInfo: "*} ${_wh%%"$_NL"*}" ;;
   esac
   case "$_wl" in
+    *"BSSID: "*"BSSID: "*) ;;
     *"BSSID: "*)
-      WIFI_BSSID=${_wl##*BSSID: }
+      WIFI_BSSID=${_wl#*BSSID: }
       WIFI_BSSID=${WIFI_BSSID%%,*} ;;
   esac
   case "$_wl" in
+    *"IP: /"*"IP: /"*) ;;
     *"IP: /"*)
-      WIFI_IP=${_wl##*IP: /}
+      WIFI_IP=${_wl#*IP: /}
       WIFI_IP=${WIFI_IP%%,*} ;;
   esac
   case "$WIFI_IP" in *[!0-9.]* | '') WIFI_IP="" ;; esac
