@@ -846,22 +846,26 @@ cmd_export() {
   fi
   _ce_name="dop-config-$(date '+%Y%m%d-%H%M%S' 2>/dev/null).txt"
   _ce_tmp="$EXPORT_DIR/.$_ce_name.tmp"
+  # Lines are counted like the other writers do: a short file is no export.
+  _ce_ok=1
+  _ce_n=0
   {
-    printf '# Dev Options Persist config export\n'
-    printf '# version '; module_version; printf '\n'
-    printf '# created %s\n' "$(_ts)"
+    printf '# Dev Options Persist config export\n' && _ce_n=$((_ce_n + 1)) || _ce_ok=0
+    printf '# version '; module_version; printf '\n' && _ce_n=$((_ce_n + 1)) || _ce_ok=0
+    printf '# created %s\n' "$(_ts)" && _ce_n=$((_ce_n + 1)) || _ce_ok=0
     for _ce_k in $BASE_KEYS; do
       eval "_ce_v=\$CFG_$_ce_k"
-      printf '%s=%s\n' "$_ce_k" "$_ce_v"
+      printf '%s=%s\n' "$_ce_k" "$_ce_v" && _ce_n=$((_ce_n + 1)) || _ce_ok=0
     done
     for _ce_k in $CUSTOM_KEYS; do
       key_info "$_ce_k"
       eval "_ce_v=\$CFG_$_ce_k"
-      printf 'custom=%s %s %s\n' "$KIND" "$TARGET" "$_ce_v"
+      printf 'custom=%s %s %s\n' "$KIND" "$TARGET" "$_ce_v" && _ce_n=$((_ce_n + 1)) || _ce_ok=0
     done
-    printf 'profile=%s\nlog_level=%s\nengine=%s\n' "$CFG_profile" "$CFG_log_level" "$CFG_engine"
+    printf 'profile=%s\nlog_level=%s\nengine=%s\n' "$CFG_profile" "$CFG_log_level" "$CFG_engine" && _ce_n=$((_ce_n + 3)) || _ce_ok=0
   } >"$_ce_tmp" 2>/dev/null
-  if [ -s "$_ce_tmp" ] && mv -f "$_ce_tmp" "$EXPORT_DIR/$_ce_name" 2>/dev/null; then
+  if [ "$_ce_ok" -eq 1 ] && [ -s "$_ce_tmp" ] && _lines_ok "$_ce_tmp" "$_ce_n" &&
+    mv -f "$_ce_tmp" "$EXPORT_DIR/$_ce_name" 2>/dev/null; then
     log_info "Export: config saved to $EXPORT_DIR/$_ce_name"
     echo "file=$_ce_name"
     echo "dir=$EXPORT_DIR"
@@ -874,7 +878,7 @@ cmd_export() {
     echo "rc=1"
     _ce_rc=1
   fi
-  unset _ce_name _ce_tmp _ce_k _ce_v
+  unset _ce_name _ce_tmp _ce_k _ce_v _ce_ok _ce_n
   return "$_ce_rc"
 }
 

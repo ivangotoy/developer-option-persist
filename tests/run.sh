@@ -499,6 +499,8 @@ check "silent short write: no temp files left" test -z "$(find "$DOP_DATA_DIR" -
 cp "$M/module.prop" "$C/module.prop.before"
 lossy 'update_module_prop "Settings unavailable"'
 check "silent short write: update_module_prop keeps module.prop" eval 'cmp -s "$C/module.prop.before" "$M/module.prop" && test -z "$(find "$M" -name "module.prop.tmp.*")"'
+OUT=$(sh -c 'set -- --status; . "$0" >/dev/null; printf() { if [ -z "$_lp" ]; then _lp=1; return 0; fi; command printf "$@"; }; cmd_export' "$M/service.sh" 2>/dev/null)
+check "silent short write: --export answers error=write and leaves no file" eval 'outhas rc=1 && outhas error=write && test -z "$(ls -A "$DOP_EXPORT_DIR" 2>/dev/null)"'
 
 newcase wfail-capture
 limited 0 common 'capture_originals'
