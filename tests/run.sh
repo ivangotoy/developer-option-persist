@@ -1069,6 +1069,17 @@ loop_poll
 echo "ticks=$_n"' "$M/service.sh" 2>&1)
 check "poll engine, pairing window open: the config is not reloaded on every tick" eval '! outhas reload && ! outhas no-stat && outhas ticks=3'
 
+# The boot daemon runs in the boot script's own process, so after an unclean
+# reboot the PID file can name the pid the new boot script gets: that is not
+# a running daemon (daemon_main stubbed; the PID file names this process).
+newcase boot-own-pid
+OUT=$(sh -c 'set -- --status; . "$0" >/dev/null
+daemon_main() { echo daemon-main; }
+echo "$$" >"$PID_FILE"
+boot_flow
+echo boot-end' "$M/service.sh" 2>&1)
+check "boot: a PID file naming the boot script's own pid still starts the daemon" eval 'outhas daemon-main && ! grep -q "started while the daemon is running" "$DOP_DATA_DIR/logs/service.log"'
+
 # -- .forgejo/module-ci.sh release, offline (tests/module-ci-release.sh) --
 if command -v bash >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 &&
   command -v git >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then

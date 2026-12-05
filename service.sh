@@ -1620,7 +1620,9 @@ cmd_b64cmd() {
 
 # ── Boot flow ─────────────────────────────────────────────────────────────────
 boot_flow() {
-  if daemon_is_running; then
+  # The daemon runs in this process: a PID file left by an unclean reboot
+  # can name the pid this boot script got.
+  if daemon_is_running && [ "$(daemon_pid)" != "$$" ]; then
     log_warn "service.sh started while the daemon is running (pid $(daemon_pid)) - ignored"
     return 0
   fi
