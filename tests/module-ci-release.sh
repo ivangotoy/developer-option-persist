@@ -19,6 +19,7 @@ unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY all_proxy ALL_PROXY no_proxy
 unset GIT_CONFIG_COUNT GIT_DIR GIT_WORK_TREE
 REAL_GIT=$(command -v git)
 REAL_CURL=$(command -v curl)
+REAL_HEAD=$(command -v head)
 TOKEN="$(printf 'example-token-%s' 5f3a9c0d)"
 REPOSITORY=example/developer-option-persist
 RUN_NUMBER=7
@@ -51,6 +52,19 @@ done
 exec "$REAL_GIT" "\$@"
 EOF
 chmod 755 "$W/bin/curl" "$W/bin/git"
+# head -c as the CI image's head (uutils) behaves: once its data is out it touches the pipe again,
+# which raises SIGPIPE when the reader has already gone (it does so on an empty file too). Used on
+# the PATH of one scenario (LATE_PATH); the write comes late, so a reader that stops early is gone.
+mkdir -p "$W/late"
+cat > "$W/late/head" <<EOF
+#!/bin/sh
+[ "\$1" = -c ] || exec "$REAL_HEAD" "\$@"
+"$REAL_HEAD" "\$@" || exit
+: > "\$MCI_LOG/late-head"
+sleep 1
+printf '\n'
+EOF
+chmod 755 "$W/late/head"
 
 # run_signalled SIG pid|group MARK CMD... - runs CMD in a session of its own with the default
 # signal dispositions (a background job of this script would ignore INT), sends SIG to CMD or to its
@@ -195,7 +209,7 @@ PY
   printf '[url "file://%s/origin.git"]\n\tinsteadOf = %s/%s.git\n' "$S" "$SERVER_URL" "$REPOSITORY" >> "$GIT_CONFIG_GLOBAL"
 
   # SIG=TERM|HUP|INT (SIG_TO=pid|group): sent once the fake forge holds the HOLD request
-  (cd "$S" && export GIT_ALLOW_PROTOCOL=file PATH="$W/bin:$PATH" TMPDIR="$S/tmp" MCI_LOG="$S/log" SERVER_URL="$SERVER_URL" \
+  (cd "$S" && export GIT_ALLOW_PROTOCOL=file PATH="${LATE_PATH:+$LATE_PATH:}$W/bin:$PATH" TMPDIR="$S/tmp" MCI_LOG="$S/log" SERVER_URL="$SERVER_URL" \
     REPOSITORY="$REPOSITORY" BASE_SHA="$RUN_BASE" RELEASE_TOKEN="$TOKEN" RUN_NUMBER="$RUN_NUMBER" &&
     if [ -n "${SIG:-}" ]; then
       run_signalled "$SIG" "${SIG_TO:-pid}" "$S/held" bash "$REPO/.forgejo/module-ci.sh" release "$S/src"
@@ -306,6 +320,12 @@ check "release: git clone and pushes get the token from the environment" bash -c
 check "release: header file removed after success" tmp_empty
 check "release: every curl call has --connect-timeout 30 --max-time 600" curl_timeouts
 check "release: --retry on GET API calls only, never POST/PATCH/DELETE" retry_reads_only
+
+# ---------- a pipe writer that touches the pipe again after its data ----------
+# Under pipefail its SIGPIPE ended the release without a word when a reader stopped early.
+
+LATE_PATH="$W/late" scenario late-head "" "" ""
+check "head -c touching the pipe after its data: released" bash -c '[ "$1" = 0 ] && [ -f "$2/log/late-head" ]' _ "$RC" "$S"
 
 # ---------- upstream already merged into main: nothing to merge or push before the publish ----------
 
