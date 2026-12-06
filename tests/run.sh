@@ -9,9 +9,8 @@
 # pm, dumpsys) that keep their state in files, a module copy and a data
 # directory (DOP_DATA_DIR) in a scratch directory under TMPDIR. One case starts
 # the daemon (event engine, a stand-in inotifyd) and stops it with --restore.
-# Checks whose tool is missing (bash, python3, node) are reported as skip. tests/module-ci-release.sh runs .forgejo/module-ci.sh release
-# against a fake forge (tests/fake-forge.py). tests/webui-toasts.js checks the WebUI's
-# toasts under node. tests/ is not packed into the module zip (.forgejo/module-ci.conf).
+# Checks whose tool is missing (node) are reported as skip.
+# tests/webui-toasts.js checks the WebUI's toasts under node.
 
 REPO=$(cd "$(dirname "$0")/.." && pwd) || exit 1
 W=$(mktemp -d "${TMPDIR:-/tmp}/dop-tests.XXXXXX") || exit 1
@@ -158,79 +157,6 @@ for f in customize.sh service.sh uninstall.sh sh/common.sh META-INF/com/google/a
   check "sh -n $f" sh -n "$REPO/$f"
 done
 check "sh -n tests/run.sh" sh -n "$REPO/tests/run.sh"
-if command -v bash >/dev/null 2>&1; then
-  check "bash -n .forgejo/module-ci.sh" bash -n "$REPO/.forgejo/module-ci.sh"
-  check "bash -n .forgejo/module-ci.conf" bash -n "$REPO/.forgejo/module-ci.conf"
-else
-  skip "bash -n .forgejo/module-ci.sh (no bash)"
-  skip "bash -n .forgejo/module-ci.conf (no bash)"
-fi
-if command -v python3 >/dev/null 2>&1; then
-  for f in update.json .forgejo/update.json; do
-    check "json $f" python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$REPO/$f"
-  done
-  if python3 -I -c 'import yaml' 2>/dev/null; then
-    check "yaml .forgejo/workflows/module-release.yml" \
-      python3 -I -c 'import yaml,sys; yaml.safe_load(open(sys.argv[1]))' "$REPO/.forgejo/workflows/module-release.yml"
-  else
-    skip "yaml .forgejo/workflows/module-release.yml (no PyYAML)"
-  fi
-else
-  skip "json update.json .forgejo/update.json (no python3)"
-  skip "yaml .forgejo/workflows/module-release.yml (no python3)"
-fi
-
-# The zip holds only what build() packs: tests/ must not be one of the paths.
-zip_paths_ok() {
-  _zp=$(sed -n 's/^[[:space:]]*pack_paths[[:space:]]//p' "$REPO/.forgejo/module-ci.conf")
-  [ -n "$_zp" ] || return 1
-  for _p in $_zp; do
-    case "$_p" in tests | tests/* | . | ./ | '*') return 1 ;; esac
-  done
-  return 0
-}
-check "module-ci.conf pack_paths leave out tests/" zip_paths_ok
-
-# A stalled forge must fail the workflow's own curl calls, not hold the job
-# until its timeout.
-wf_curl_bounded() {
-  _wf="$REPO/.forgejo/workflows/module-release.yml"
-  grep 'curl ' "$_wf" | grep -v '^ *#' | grep -q . || return 1
-  grep 'curl ' "$_wf" | grep -v '^ *#' | grep -v -e '--connect-timeout' | grep -q . && return 1
-  grep 'curl ' "$_wf" | grep -v '^ *#' | grep -v -e '--max-time' | grep -q . && return 1
-  return 0
-}
-check "workflow: every curl has --connect-timeout and --max-time" wf_curl_bounded
-# Two release runs must not overlap (both would pick the same versionCode): one
-# workflow-level concurrency group, a waiting run not cancelled.
-wf_one_at_a_time() {
-  _wf="$REPO/.forgejo/workflows/module-release.yml"
-  grep -qx 'concurrency:' "$_wf" && grep -qx '  group: module-release' "$_wf" &&
-    grep -qx '  cancel-in-progress: false' "$_wf"
-}
-check "workflow: one release run at a time (concurrency group, no cancel)" wf_one_at_a_time
-# Every step that runs git clone or git fetch (before module-ci.sh sets them)
-# has the git low-speed bound in its environment.
-wf_git_bounded() {
-  python3 -I - "$REPO/.forgejo/workflows/module-release.yml" <<'PY'
-import re, sys, yaml
-n = 0
-for job in yaml.safe_load(open(sys.argv[1]))["jobs"].values():
-    for st in job.get("steps", []):
-        lines = [l for l in str(st.get("run", "")).splitlines() if not l.strip().startswith("#")]
-        if any(re.search(r"\bgit (clone|fetch)\b", l) for l in lines):
-            n += 1
-            env = st.get("env") or {}
-            if not all(str(env.get(k, "")).strip() for k in ("GIT_HTTP_LOW_SPEED_LIMIT", "GIT_HTTP_LOW_SPEED_TIME")):
-                sys.exit("step without the git low-speed bound: " + st.get("name", "?"))
-sys.exit(0 if n else "no git clone found")
-PY
-}
-if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import yaml' 2>/dev/null; then
-  check "workflow: every step with git clone or fetch sets GIT_HTTP_LOW_SPEED_LIMIT and _TIME" wf_git_bounded
-else
-  skip "workflow git low-speed check (no python3 yaml)"
-fi
 
 # -- Module behaviour --
 newcase enforce
@@ -508,37 +434,6 @@ cp "$C/original.before" "$DOP_DATA_DIR/original"
 lossy 'ensure_touched'
 check "silent short write: ensure_touched leaves no short managed list" test ! -e "$DOP_DATA_DIR/managed"
 check "silent short write: no temp files left" test -z "$(find "$DOP_DATA_DIR" -name '*.tmp.*')"
-cp "$M/module.prop" "$C/module.prop.before"
-lossy 'update_module_prop "Settings unavailable"'
-check "silent short write: update_module_prop keeps module.prop" eval 'cmp -s "$C/module.prop.before" "$M/module.prop" && test -z "$(find "$M" -name "module.prop.tmp.*")"'
-OUT=$(sh -c 'set -- --status; . "$0" >/dev/null; printf() { if [ -z "$_lp" ]; then _lp=1; return 0; fi; command printf "$@"; }; cmd_export' "$M/service.sh" 2>/dev/null)
-check "silent short write: --export answers error=write and leaves no file" eval 'outhas rc=1 && outhas error=write && test -z "$(ls -A "$DOP_EXPORT_DIR" 2>/dev/null)"'
-mkdir -p "$DOP_DATA_DIR/run"
-printf 'com.example.alpha 1 1\ncom.example.beta 1 0\n' >"$DOP_DATA_DIR/run/mock-scan"
-cp "$DOP_DATA_DIR/run/mock-scan" "$C/mock-scan.before"
-MODDIR="$M" sh -c '. "$MODDIR/sh/common.sh"; pm() { echo "package:com.example.alpha versionCode:2"; echo "package:com.example.beta versionCode:2"; }; dumpsys() { echo android.permission.ACCESS_MOCK_LOCATION; }; printf() { [ "$2" = com.example.alpha ] && return 0; command printf "$@"; }; mock_scan' >/dev/null 2>&1
-check "silent short write: mock_scan keeps the mock app cache" eval 'cmp -s "$C/mock-scan.before" "$DOP_DATA_DIR/run/mock-scan" && test ! -e "$DOP_DATA_DIR/run/mock-scan.stamp" && test -z "$(find "$DOP_DATA_DIR" -name "mock-scan.tmp.*")"'
-MODDIR="$M" sh -c '. "$MODDIR/sh/common.sh"; pm() { echo "package:com.example.alpha versionCode:2"; echo "package:com.example.beta versionCode:2"; }; dumpsys() { echo android.permission.ACCESS_MOCK_LOCATION; }; mock_scan' >/dev/null 2>&1
-check "mock_scan: a full write replaces the mock app cache" eval 'grep -qx "com.example.alpha 2 1" "$DOP_DATA_DIR/run/mock-scan" && grep -qx "com.example.beta 2 1" "$DOP_DATA_DIR/run/mock-scan" && test -e "$DOP_DATA_DIR/run/mock-scan.stamp"'
-
-# A new custom id that held a deleted key must start clean; if its old
-# snapshot cannot be dropped, nothing is added (it would be restored into
-# the new setting).
-newcase custom-reuse-stale
-common 'set_original adb_enabled 1; set_original c1 7; set_touched c1 1; set_touched c9 1' >/dev/null 2>&1
-cp "$DOP_DATA_DIR/original" "$C/original.before"
-OUT=$(sh -c 'set -- --status; . "$0" >/dev/null; printf() { [ "$2" = adb_enabled=1 ] && return 0; command printf "$@"; }; cmd_custom_add system example_other 1' "$M/service.sh" 2>/dev/null)
-check "custom-add: a stale snapshot that cannot be dropped adds nothing" eval 'outhas rc=1 && outhas error=write && ! grep -q "^c1 " "$DOP_DATA_DIR/custom" 2>/dev/null && cmp -s "$C/original.before" "$DOP_DATA_DIR/original"'
-OUT=$(sh -c 'set -- --status; . "$0" >/dev/null; printf() { [ "$2" = c9 ] && return 0; command printf "$@"; }; cmd_custom_add system example_other 1' "$M/service.sh" 2>/dev/null)
-check "custom-add: a stale managed mark that cannot be cleared adds nothing" eval 'outhas rc=1 && outhas error=write && ! grep -q "^c1 " "$DOP_DATA_DIR/custom" 2>/dev/null'
-OUT=$(svc --custom-add system example_other 1)
-check "custom-add: a reused id starts clean" eval 'outhas rc=0 && outhas id=c1 && ! grep -qx "c1=7" "$DOP_DATA_DIR/original"'
-
-# The WebUI names the folder it could not create.
-newcase export-no-dir
-: >"$C/not-a-dir"
-OUT=$(DOP_EXPORT_DIR="$C/not-a-dir/dop" svc --export)
-check "--export without a usable folder: error=no-dir names the folder" eval 'outhas rc=1 && outhas error=no-dir && outhas "dir=$C/not-a-dir/dop"'
 
 newcase wfail-capture
 limited 0 common 'capture_originals'
@@ -1002,6 +897,120 @@ check "uninstall.sh: adb_enabled restored" test "$(sget global adb_enabled)" = 0
 check "uninstall.sh: data directory removed" test ! -d "$DOP_DATA_DIR"
 
 # -- Fork cases (kept apart from upstream's sections) --
+# Fork checks stay in this block (and the release harness below), so an upstream
+# edit elsewhere in this file merges. Checks whose tool is missing (bash, python3)
+# are reported as skip too. tests/module-ci-release.sh runs .forgejo/module-ci.sh
+# release against a fake forge (tests/fake-forge.py). tests/ is not packed into
+# the module zip (.forgejo/module-ci.conf).
+if command -v bash >/dev/null 2>&1; then
+  check "bash -n .forgejo/module-ci.sh" bash -n "$REPO/.forgejo/module-ci.sh"
+  check "bash -n .forgejo/module-ci.conf" bash -n "$REPO/.forgejo/module-ci.conf"
+else
+  skip "bash -n .forgejo/module-ci.sh (no bash)"
+  skip "bash -n .forgejo/module-ci.conf (no bash)"
+fi
+if command -v python3 >/dev/null 2>&1; then
+  for f in update.json .forgejo/update.json; do
+    check "json $f" python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$REPO/$f"
+  done
+  if python3 -I -c 'import yaml' 2>/dev/null; then
+    check "yaml .forgejo/workflows/module-release.yml" \
+      python3 -I -c 'import yaml,sys; yaml.safe_load(open(sys.argv[1]))' "$REPO/.forgejo/workflows/module-release.yml"
+  else
+    skip "yaml .forgejo/workflows/module-release.yml (no PyYAML)"
+  fi
+else
+  skip "json update.json .forgejo/update.json (no python3)"
+  skip "yaml .forgejo/workflows/module-release.yml (no python3)"
+fi
+
+# The zip holds only what build() packs: tests/ must not be one of the paths.
+zip_paths_ok() {
+  _zp=$(sed -n 's/^[[:space:]]*pack_paths[[:space:]]//p' "$REPO/.forgejo/module-ci.conf")
+  [ -n "$_zp" ] || return 1
+  for _p in $_zp; do
+    case "$_p" in tests | tests/* | . | ./ | '*') return 1 ;; esac
+  done
+  return 0
+}
+check "module-ci.conf pack_paths leave out tests/" zip_paths_ok
+
+# A stalled forge must fail the workflow's own curl calls, not hold the job
+# until its timeout.
+wf_curl_bounded() {
+  _wf="$REPO/.forgejo/workflows/module-release.yml"
+  grep 'curl ' "$_wf" | grep -v '^ *#' | grep -q . || return 1
+  grep 'curl ' "$_wf" | grep -v '^ *#' | grep -v -e '--connect-timeout' | grep -q . && return 1
+  grep 'curl ' "$_wf" | grep -v '^ *#' | grep -v -e '--max-time' | grep -q . && return 1
+  return 0
+}
+check "workflow: every curl has --connect-timeout and --max-time" wf_curl_bounded
+# Two release runs must not overlap (both would pick the same versionCode): one
+# workflow-level concurrency group, a waiting run not cancelled.
+wf_one_at_a_time() {
+  _wf="$REPO/.forgejo/workflows/module-release.yml"
+  grep -qx 'concurrency:' "$_wf" && grep -qx '  group: module-release' "$_wf" &&
+    grep -qx '  cancel-in-progress: false' "$_wf"
+}
+check "workflow: one release run at a time (concurrency group, no cancel)" wf_one_at_a_time
+# Every step that runs git clone or git fetch (before module-ci.sh sets them)
+# has the git low-speed bound in its environment.
+wf_git_bounded() {
+  python3 -I - "$REPO/.forgejo/workflows/module-release.yml" <<'PY'
+import re, sys, yaml
+n = 0
+for job in yaml.safe_load(open(sys.argv[1]))["jobs"].values():
+    for st in job.get("steps", []):
+        lines = [l for l in str(st.get("run", "")).splitlines() if not l.strip().startswith("#")]
+        if any(re.search(r"\bgit (clone|fetch)\b", l) for l in lines):
+            n += 1
+            env = st.get("env") or {}
+            if not all(str(env.get(k, "")).strip() for k in ("GIT_HTTP_LOW_SPEED_LIMIT", "GIT_HTTP_LOW_SPEED_TIME")):
+                sys.exit("step without the git low-speed bound: " + st.get("name", "?"))
+sys.exit(0 if n else "no git clone found")
+PY
+}
+if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import yaml' 2>/dev/null; then
+  check "workflow: every step with git clone or fetch sets GIT_HTTP_LOW_SPEED_LIMIT and _TIME" wf_git_bounded
+else
+  skip "workflow git low-speed check (no python3 yaml)"
+fi
+
+# A short write that printf does not report (lossy, above) must not replace
+# module.prop, an export or the mock app cache.
+newcase lossy-fork
+cp "$M/module.prop" "$C/module.prop.before"
+lossy 'update_module_prop "Settings unavailable"'
+check "silent short write: update_module_prop keeps module.prop" eval 'cmp -s "$C/module.prop.before" "$M/module.prop" && test -z "$(find "$M" -name "module.prop.tmp.*")"'
+OUT=$(sh -c 'set -- --status; . "$0" >/dev/null; printf() { if [ -z "$_lp" ]; then _lp=1; return 0; fi; command printf "$@"; }; cmd_export' "$M/service.sh" 2>/dev/null)
+check "silent short write: --export answers error=write and leaves no file" eval 'outhas rc=1 && outhas error=write && test -z "$(ls -A "$DOP_EXPORT_DIR" 2>/dev/null)"'
+mkdir -p "$DOP_DATA_DIR/run"
+printf 'com.example.alpha 1 1\ncom.example.beta 1 0\n' >"$DOP_DATA_DIR/run/mock-scan"
+cp "$DOP_DATA_DIR/run/mock-scan" "$C/mock-scan.before"
+MODDIR="$M" sh -c '. "$MODDIR/sh/common.sh"; pm() { echo "package:com.example.alpha versionCode:2"; echo "package:com.example.beta versionCode:2"; }; dumpsys() { echo android.permission.ACCESS_MOCK_LOCATION; }; printf() { [ "$2" = com.example.alpha ] && return 0; command printf "$@"; }; mock_scan' >/dev/null 2>&1
+check "silent short write: mock_scan keeps the mock app cache" eval 'cmp -s "$C/mock-scan.before" "$DOP_DATA_DIR/run/mock-scan" && test ! -e "$DOP_DATA_DIR/run/mock-scan.stamp" && test -z "$(find "$DOP_DATA_DIR" -name "mock-scan.tmp.*")"'
+MODDIR="$M" sh -c '. "$MODDIR/sh/common.sh"; pm() { echo "package:com.example.alpha versionCode:2"; echo "package:com.example.beta versionCode:2"; }; dumpsys() { echo android.permission.ACCESS_MOCK_LOCATION; }; mock_scan' >/dev/null 2>&1
+check "mock_scan: a full write replaces the mock app cache" eval 'grep -qx "com.example.alpha 2 1" "$DOP_DATA_DIR/run/mock-scan" && grep -qx "com.example.beta 2 1" "$DOP_DATA_DIR/run/mock-scan" && test -e "$DOP_DATA_DIR/run/mock-scan.stamp"'
+
+# A new custom id that held a deleted key must start clean; if its old
+# snapshot cannot be dropped, nothing is added (it would be restored into
+# the new setting).
+newcase custom-reuse-stale
+common 'set_original adb_enabled 1; set_original c1 7; set_touched c1 1; set_touched c9 1' >/dev/null 2>&1
+cp "$DOP_DATA_DIR/original" "$C/original.before"
+OUT=$(sh -c 'set -- --status; . "$0" >/dev/null; printf() { [ "$2" = adb_enabled=1 ] && return 0; command printf "$@"; }; cmd_custom_add system example_other 1' "$M/service.sh" 2>/dev/null)
+check "custom-add: a stale snapshot that cannot be dropped adds nothing" eval 'outhas rc=1 && outhas error=write && ! grep -q "^c1 " "$DOP_DATA_DIR/custom" 2>/dev/null && cmp -s "$C/original.before" "$DOP_DATA_DIR/original"'
+OUT=$(sh -c 'set -- --status; . "$0" >/dev/null; printf() { [ "$2" = c9 ] && return 0; command printf "$@"; }; cmd_custom_add system example_other 1' "$M/service.sh" 2>/dev/null)
+check "custom-add: a stale managed mark that cannot be cleared adds nothing" eval 'outhas rc=1 && outhas error=write && ! grep -q "^c1 " "$DOP_DATA_DIR/custom" 2>/dev/null'
+OUT=$(svc --custom-add system example_other 1)
+check "custom-add: a reused id starts clean" eval 'outhas rc=0 && outhas id=c1 && ! grep -qx "c1=7" "$DOP_DATA_DIR/original"'
+
+# The WebUI names the folder it could not create.
+newcase export-no-dir
+: >"$C/not-a-dir"
+OUT=$(DOP_EXPORT_DIR="$C/not-a-dir/dop" svc --export)
+check "--export without a usable folder: error=no-dir names the folder" eval 'outhas rc=1 && outhas error=no-dir && outhas "dir=$C/not-a-dir/dop"'
+
 # wifi_net: the network name comes before the BSSID and the IP in
 # `cmd wifi status`, so a name that holds a trusted BSSID (or a short
 # hex string found anywhere in the key store) must not make an untrusted
