@@ -1410,11 +1410,13 @@ set_original() {
   return "$_so_rc"
 }
 
-# drop_original <key> - removes the key's line from the snapshot.
+# drop_original <key> - removes the key's line from the snapshot. Returns 1
+# if the snapshot could not be rewritten.
 drop_original() {
   [ -f "$ORIGINAL_FILE" ] || return 0
   _do_tmp="$ORIGINAL_FILE.tmp.$$"
   _do_ok=1
+  _do_rc=0
   _do_n=0
   while IFS= read -r _do_l || [ -n "$_do_l" ]; do
     case "$_do_l" in
@@ -1423,9 +1425,9 @@ drop_original() {
     esac
   done <"$ORIGINAL_FILE" >"$_do_tmp" 2>/dev/null
   chmod 600 "$_do_tmp" 2>/dev/null
-  if [ "$_do_ok" -eq 1 ] && _lines_ok "$_do_tmp" "$_do_n" && mv -f "$_do_tmp" "$ORIGINAL_FILE" 2>/dev/null; then :; else rm -f "$_do_tmp" 2>/dev/null; fi
+  if [ "$_do_ok" -eq 1 ] && _lines_ok "$_do_tmp" "$_do_n" && mv -f "$_do_tmp" "$ORIGINAL_FILE" 2>/dev/null; then :; else rm -f "$_do_tmp" 2>/dev/null; _do_rc=1; fi
   unset _do_n _do_tmp _do_l _do_ok
-  return 0
+  return "$_do_rc"
 }
 
 # is_touched <key> - the module has written this key and still manages it.

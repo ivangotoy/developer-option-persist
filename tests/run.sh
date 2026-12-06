@@ -509,6 +509,19 @@ check "silent short write: mock_scan keeps the mock app cache" eval 'cmp -s "$C/
 MODDIR="$M" sh -c '. "$MODDIR/sh/common.sh"; pm() { echo "package:com.example.alpha versionCode:2"; echo "package:com.example.beta versionCode:2"; }; dumpsys() { echo android.permission.ACCESS_MOCK_LOCATION; }; mock_scan' >/dev/null 2>&1
 check "mock_scan: a full write replaces the mock app cache" eval 'grep -qx "com.example.alpha 2 1" "$DOP_DATA_DIR/run/mock-scan" && grep -qx "com.example.beta 2 1" "$DOP_DATA_DIR/run/mock-scan" && test -e "$DOP_DATA_DIR/run/mock-scan.stamp"'
 
+# A new custom id that held a deleted key must start clean; if its old
+# snapshot cannot be dropped, nothing is added (it would be restored into
+# the new setting).
+newcase custom-reuse-stale
+common 'set_original adb_enabled 1; set_original c1 7; set_touched c1 1; set_touched c9 1' >/dev/null 2>&1
+cp "$DOP_DATA_DIR/original" "$C/original.before"
+OUT=$(sh -c 'set -- --status; . "$0" >/dev/null; printf() { [ "$2" = adb_enabled=1 ] && return 0; command printf "$@"; }; cmd_custom_add system example_other 1' "$M/service.sh" 2>/dev/null)
+check "custom-add: a stale snapshot that cannot be dropped adds nothing" eval 'outhas rc=1 && outhas error=write && ! grep -q "^c1 " "$DOP_DATA_DIR/custom" 2>/dev/null && cmp -s "$C/original.before" "$DOP_DATA_DIR/original"'
+OUT=$(sh -c 'set -- --status; . "$0" >/dev/null; printf() { [ "$2" = c9 ] && return 0; command printf "$@"; }; cmd_custom_add system example_other 1' "$M/service.sh" 2>/dev/null)
+check "custom-add: a stale managed mark that cannot be cleared adds nothing" eval 'outhas rc=1 && outhas error=write && ! grep -q "^c1 " "$DOP_DATA_DIR/custom" 2>/dev/null'
+OUT=$(svc --custom-add system example_other 1)
+check "custom-add: a reused id starts clean" eval 'outhas rc=0 && outhas id=c1 && ! grep -qx "c1=7" "$DOP_DATA_DIR/original"'
+
 newcase wfail-capture
 limited 0 common 'capture_originals'
 check "write failure: capture_originals leaves no empty snapshot" test ! -e "$DOP_DATA_DIR/original"

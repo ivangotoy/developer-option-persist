@@ -1113,8 +1113,15 @@ cmd_custom_add() {
       unset _cca_id _cca_max _cca_n _cca_k _cca_num _cca_new
       return 1
     fi
-    set_touched "$_cca_id" 0
-    drop_original "$_cca_id"
+    # Its old managed mark or snapshot would stay with the new setting.
+    if ! set_touched "$_cca_id" 0 || ! drop_original "$_cca_id"; then
+      lock_release "$APPLY_LOCK"
+      log_error "Custom: $_cca_id could not be cleared - nothing added"
+      echo "error=write"
+      echo "rc=1"
+      unset _cca_id _cca_max _cca_n _cca_k _cca_num _cca_new
+      return 1
+    fi
   fi
   if ! write_custom "" "$_cca_id" "$1" "$2" "$3"; then
     [ "$_cca_new" -eq 1 ] && lock_release "$APPLY_LOCK"
