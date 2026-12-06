@@ -841,6 +841,7 @@ cmd_export() {
   if ! mkdir -p "$EXPORT_DIR" 2>/dev/null || [ ! -d "$EXPORT_DIR" ]; then
     log_error "Export: cannot create $EXPORT_DIR"
     echo "error=no-dir"
+    echo "dir=$EXPORT_DIR"
     echo "rc=1"
     return 1
   fi

@@ -522,6 +522,12 @@ check "custom-add: a stale managed mark that cannot be cleared adds nothing" eva
 OUT=$(svc --custom-add system example_other 1)
 check "custom-add: a reused id starts clean" eval 'outhas rc=0 && outhas id=c1 && ! grep -qx "c1=7" "$DOP_DATA_DIR/original"'
 
+# The WebUI names the folder it could not create.
+newcase export-no-dir
+: >"$C/not-a-dir"
+OUT=$(DOP_EXPORT_DIR="$C/not-a-dir/dop" svc --export)
+check "--export without a usable folder: error=no-dir names the folder" eval 'outhas rc=1 && outhas error=no-dir && outhas "dir=$C/not-a-dir/dop"'
+
 newcase wfail-capture
 limited 0 common 'capture_originals'
 check "write failure: capture_originals leaves no empty snapshot" test ! -e "$DOP_DATA_DIR/original"
