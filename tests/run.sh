@@ -1223,46 +1223,6 @@ boot_flow
 echo boot-end' "$M/service.sh" 2>&1)
 check "boot: a PID file naming the boot script's own pid still starts the daemon" eval 'outhas daemon-main && ! grep -q "started while the daemon is running" "$DOP_DATA_DIR/logs/service.log"'
 
-# -- .forgejo/module-ci.sh release, offline (tests/module-ci-release.sh) --
-if command -v bash >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 &&
-  command -v git >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
-  bash "$REPO/tests/module-ci-release.sh" >"$W/mci.out" 2>&1
-  _mrc=$?
-  while IFS= read -r _l; do
-    case "$_l" in
-      "ok   "*) ok "module-ci ${_l#ok   }" ;;
-      "FAIL "*) nok "module-ci ${_l#FAIL }" ;;
-      "     "*) echo "$_l" ;;
-    esac
-  done <"$W/mci.out"
-  if [ "$_mrc" != 0 ]; then
-    nok "module-ci release harness exited $_mrc"
-    tail -n 5 "$W/mci.out"
-  fi
-else
-  skip "module-ci release harness (needs bash, python3, git and curl)"
-fi
-
-# -- WebUI toasts for service.sh answers (tests/webui-toasts.js) --
-if command -v node >/dev/null 2>&1; then
-  node "$REPO/tests/webui-toasts.js" >"$W/ui.out" 2>&1
-  _urc=$?
-  _un=0
-  while IFS= read -r _l; do
-    case "$_l" in
-      "ok   "*) ok "webui ${_l#ok   }"; _un=$((_un + 1)) ;;
-      "FAIL "*) nok "webui ${_l#FAIL }"; _un=$((_un + 1)) ;;
-      "     "*) echo "$_l" ;;
-    esac
-  done <"$W/ui.out"
-  if [ "$_urc" != 0 ] || [ "$_un" -eq 0 ]; then
-    nok "webui toast checks exited $_urc after $_un checks"
-    tail -n 5 "$W/ui.out"
-  fi
-else
-  skip "WebUI toast checks (no node)"
-fi
-
 # the job builds the dispatched commit even when main has moved since: the steps whose run text
 # clones or calls `module-ci.sh build` run against a local bare repo whose main has a commit after
 # BASE_SHA. The fixture's .forgejo/module-ci.sh is a marker script that records which commit's copy
@@ -1310,6 +1270,46 @@ if command -v python3 >/dev/null 2>&1 && command -v git >/dev/null 2>&1; then
   check "workflow: checkout and build use the dispatched commit after main moved" wf_dispatched
 else
   skip "workflow dispatched-commit check (needs python3 and git)"
+fi
+
+# -- .forgejo/module-ci.sh release, offline (tests/module-ci-release.sh) --
+if command -v bash >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 &&
+  command -v git >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
+  bash "$REPO/tests/module-ci-release.sh" >"$W/mci.out" 2>&1
+  _mrc=$?
+  while IFS= read -r _l; do
+    case "$_l" in
+      "ok   "*) ok "module-ci ${_l#ok   }" ;;
+      "FAIL "*) nok "module-ci ${_l#FAIL }" ;;
+      "     "*) echo "$_l" ;;
+    esac
+  done <"$W/mci.out"
+  if [ "$_mrc" != 0 ]; then
+    nok "module-ci release harness exited $_mrc"
+    tail -n 5 "$W/mci.out"
+  fi
+else
+  skip "module-ci release harness (needs bash, python3, git and curl)"
+fi
+
+# -- WebUI toasts for service.sh answers (tests/webui-toasts.js) --
+if command -v node >/dev/null 2>&1; then
+  node "$REPO/tests/webui-toasts.js" >"$W/ui.out" 2>&1
+  _urc=$?
+  _un=0
+  while IFS= read -r _l; do
+    case "$_l" in
+      "ok   "*) ok "webui ${_l#ok   }"; _un=$((_un + 1)) ;;
+      "FAIL "*) nok "webui ${_l#FAIL }"; _un=$((_un + 1)) ;;
+      "     "*) echo "$_l" ;;
+    esac
+  done <"$W/ui.out"
+  if [ "$_urc" != 0 ] || [ "$_un" -eq 0 ]; then
+    nok "webui toast checks exited $_urc after $_un checks"
+    tail -n 5 "$W/ui.out"
+  fi
+else
+  skip "WebUI toast checks (no node)"
 fi
 
 echo "# $PASS passed, $FAIL failed, $SKIP skipped ($SHELL_ID)"
