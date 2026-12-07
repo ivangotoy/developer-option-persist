@@ -1223,6 +1223,23 @@ boot_flow
 echo boot-end' "$M/service.sh" 2>&1)
 check "boot: a PID file naming the boot script's own pid still starts the daemon" eval 'outhas daemon-main && ! grep -q "started while the daemon is running" "$DOP_DATA_DIR/logs/service.log"'
 
+# The daemon's log stays near its size limit while nothing needs correcting:
+# one real poll tick with the full check due, the settings already in place.
+newcase log-rotate
+svc --config adb_enabled 1 >/dev/null
+_i=1
+while [ "$_i" -lt 3000 ]; do
+  printf 'seed line %04d ..................................................\n' "$_i"
+  _i=$((_i + 1))
+done >>"$DOP_DATA_DIR/logs/service.log"
+echo seed-last >>"$DOP_DATA_DIR/logs/service.log"
+OUT=$(sh -c 'set -- --status; . "$0" >/dev/null
+load_config
+POLL=1 RESELECT=1 WAKE=0 NEXT_FULL=0
+loop_poll
+echo "applied=$APPLIED"' "$M/service.sh" 2>&1)
+check "log over its limit, full check finds nothing to correct: log rotated" eval 'outhas applied=0 && test "$(wc -c <"$DOP_DATA_DIR/logs/service.log")" -lt 131072 && test "$(wc -l <"$DOP_DATA_DIR/logs/service.log")" -lt 3000 && grep -qx seed-last "$DOP_DATA_DIR/logs/service.log"'
+
 # the job builds the dispatched commit even when main has moved since: the steps whose run text
 # clones or calls `module-ci.sh build` run against a local bare repo whose main has a commit after
 # BASE_SHA. The fixture's .forgejo/module-ci.sh is a marker script that records which commit's copy

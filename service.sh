@@ -549,6 +549,7 @@ process_dirty() {
       DUE_A=$((NOW + CD_FAST))
       NEXT_FULL=$((NOW + FULL))
       log_debug "Full verification"
+      log_rotate
     }
     return 0
   fi
