@@ -13,6 +13,9 @@ All notable changes to Developer Options Persist are documented here.
 - The USB Debugging card shows when USB debugging goes off in a few seconds or waits for the unlock.
 - Help: the 10-second delay, the locked phone, and that this mode also ends adb over the network when wireless debugging is off.
 
+**Fork fixes**
+- The service log is kept near its 128 KB limit also while nothing needs correcting: the periodic full check trims it. Before, it was trimmed only at boot and after a correction.
+
 ---
 
 ## v12
