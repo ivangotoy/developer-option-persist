@@ -1596,8 +1596,20 @@ async function doImport(name) {
       var f = l.slice(7).split('|');
       if (seen[f[0]]) { seen[f[0]][1] = f[2]; again = true; } else { seen[f[0]] = [f[1], f[2]]; order.push(f[0]); }
     });
-    var shown = function (v) { return v === '-' ? 'new' : (v === 'skip' ? 'not managed' : v); };
-    var lines = order.map(function (k) { return k + ': ' + shown(seen[k][0]) + ' \u2192 ' + shown(seen[k][1]); });
+    // The list reads like the cards: the card's name, and its words for a config value.
+    // Each value keeps its own word; anything else is shown as it is.
+    var shown = function (k, v) {
+      var t = STATUS && STATUS['TYPE_' + k];
+      if (v === '-') return 'new';
+      if (v === 'skip') return 'not managed';
+      if (k === 'development_settings_enabled') return v === '0' ? 'hidden' : (v === '1' ? 'visible' : v);
+      if (k === 'adb_enabled' && v === 'usb') return 'only while a computer is connected';
+      if (t === 'bool' || t === 'stay' || t === 'fflag') return v === '0' ? 'off' : (v === '1' ? 'on' : v);
+      if (t === 'anim') return v === '0' ? 'off' : (/^[0-9.]+$/.test(v) ? v + 'x' : v);
+      return v;
+    };
+    var label = function (k) { return (STATUS && STATUS['LABEL_' + k]) || k; };
+    var lines = order.map(function (k) { return label(k) + ': ' + shown(k, seen[k][0]) + ' \u2192 ' + shown(k, seen[k][1]); });
     var skipped = p.skipped && p.skipped !== '0' ? p.skipped + ' line(s) not valid here, skipped' : '';
     if (!lines.length) {
       showToast('Nothing to change in ' + name + (skipped ? ' · ' + skipped : ''), skipped ? 'err' : 'ok');

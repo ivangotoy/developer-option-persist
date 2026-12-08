@@ -151,7 +151,11 @@ function customForm(kind, target, value) {
   };
   const SUM = 'ab'.repeat(32);
   const dryAnswer = 'CHANGE=adb_enabled|0|1\nCHANGE=system/example_mode|-|5\nCHANGE=adb_enabled|1|usb\n' +
-    'changed=3\nsame=0\nskipped=1\ndry=1\nsum=' + SUM + '\nrc=0\n';
+    'CHANGE=development_settings_enabled|1|0\nCHANGE=window_animation_scale|skip|0.5\nCHANGE=profile|balanced|battery\n' +
+    'changed=6\nsame=0\nskipped=1\ndry=1\nsum=' + SUM + '\nrc=0\n';
+  ctx.STATUS = { LABEL_adb_enabled: 'USB Debugging', TYPE_adb_enabled: 'bool',
+    LABEL_development_settings_enabled: 'Developer Options', TYPE_development_settings_enabled: 'bool',
+    LABEL_window_animation_scale: 'Window Animation Scale', TYPE_window_animation_scale: 'anim' };
   const importAnswers = { "--import 'b.txt' --dry-run": dryAnswer, "--import 'b.txt'": 'changed=3\nsame=0\nskipped=1\nrc=0\n' };
   let asked = null, calls = [];
   const cannedSvc = ctx.svc;
@@ -161,9 +165,14 @@ function customForm(kind, target, value) {
   answers = importAnswers; toasts = [];
   await ctx.doImport('b.txt');
   expectThat('Import: the confirm lists every change the dry run answered',
-    typeof asked === 'string' && asked.indexOf('adb_enabled: 0 \u2192 usb') >= 0 &&
-      asked.indexOf('system/example_mode: new \u2192 5') >= 0 && asked.indexOf('more than once') >= 0 &&
+    typeof asked === 'string' && asked.indexOf('system/example_mode: new \u2192 5') >= 0 && asked.indexOf('more than once') >= 0 &&
       asked.indexOf('1 line(s) not valid here, skipped') >= 0,
+    'confirm text: ' + JSON.stringify(asked));
+  expectThat('Import: the confirm uses the card names and their words for the values',
+    typeof asked === 'string' && asked.indexOf('USB Debugging: off \u2192 only while a computer is connected') >= 0 &&
+      asked.indexOf('Developer Options: visible \u2192 hidden') >= 0 &&
+      asked.indexOf('Window Animation Scale: not managed \u2192 0.5x') >= 0 &&
+      asked.indexOf('profile: balanced \u2192 battery') >= 0 && asked.indexOf('adb_enabled:') < 0,
     'confirm text: ' + JSON.stringify(asked));
   expectThat('Import: cancelled in the confirm, only the dry run ran', calls.length === 1 &&
     calls[0] === "--import 'b.txt' --dry-run" && realImports() === 0, 'calls: ' + JSON.stringify(calls));
