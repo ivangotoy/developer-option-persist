@@ -1299,6 +1299,97 @@ loop_poll
 echo "applied=$APPLIED"' "$M/service.sh" 2>&1)
 check "log over its limit, full check finds nothing to correct: log rotated" eval 'outhas applied=0 && test "$(wc -c <"$DOP_DATA_DIR/logs/service.log")" -lt 131072 && test "$(wc -l <"$DOP_DATA_DIR/logs/service.log")" -lt 3000 && grep -qx seed-last "$DOP_DATA_DIR/logs/service.log"'
 
+# The command-line answers the WebUI and README rely on, for commands and
+# errors no case above checks: --log, --clear-log, --b64cmd, --custom-peek,
+# --custom-names, --import, --custom-add on a full list, --config refusals,
+# --mock-apps and --daemon-start / --daemon-stop.
+newcase cli-log
+mkdir -p "$DOP_DATA_DIR/logs"
+printf 'line one\nline two\nline three\n' >"$DOP_DATA_DIR/logs/service.log"
+OUT=$(svc --log 2)
+check "--log 2: the last two lines" test "$OUT" = "line two
+line three"
+OUT=$(svc --log many)
+check "--log with a non-number: the whole short log" test "$(printf '%s\n' "$OUT" | grep -c '^line ')" = 3
+OUT=$(svc --clear-log)
+check "--clear-log: rc=0, only its own line left" eval 'outhas rc=0 && test "$(wc -l <"$DOP_DATA_DIR/logs/service.log")" -eq 1 && grep -q "Log cleared from the UI" "$DOP_DATA_DIR/logs/service.log"'
+OUT=$(svc --b64cmd)
+check "--b64cmd: names the base64 command" test "$OUT" = base64
+
+newcase cli-custom-read
+OUT=$(svc --custom-peek system screen_off_timeout)
+check "--custom-peek: value and rc=0" eval 'outhas value=30000 && outhas rc=0'
+OUT=$(svc --custom-peek system example_absent)
+check "--custom-peek of an absent setting: value=null" eval 'outhas value=null && outhas rc=0'
+OUT=$(svc --custom-peek prop ro.example.name)
+check "--custom-peek of a prop outside persist.: error=bad-target" eval 'outhas error=bad-target && outhas rc=1'
+OUT=$(svc --custom-peek system 'bad name')
+check "--custom-peek of a bad name: error=bad-target" eval 'outhas error=bad-target && outhas rc=1'
+echo 'cmd: Failure calling service settings: Exception' >"$FAKE/settings/system/example_dead"
+OUT=$(svc --custom-peek system example_dead)
+check "--custom-peek with cmd failure text: error=unreadable" eval 'outhas error=unreadable && outhas rc=1'
+OUT=$(svc --custom-names system)
+check "--custom-names system: name|value lines and rc=0" eval 'outhas "N=screen_off_timeout|30000" && outhas rc=0'
+echo on >"$FAKE/props/persist.example.mode"
+OUT=$(svc --custom-names prop)
+check "--custom-names prop: persist.* only" eval 'outhas "N=persist.example.mode|on" && ! printf "%s\n" "$OUT" | grep -q "^N=sys\." && outhas rc=0'
+OUT=$(svc --custom-names other)
+check "--custom-names of an unknown kind: error=bad-kind" eval 'outhas error=bad-kind && outhas rc=1'
+
+newcase cli-refusals
+OUT=$(svc --import example-missing.txt)
+check "--import of a missing file: error=not-found" eval 'outhas error=not-found && outhas rc=1'
+mkdir -p "$DOP_EXPORT_DIR"
+_i=0
+while [ "$_i" -lt 300 ]; do
+  echo "# padding line $_i of an export that is far too big to be a config file ......"
+  _i=$((_i + 1))
+done >"$DOP_EXPORT_DIR/example-big.txt"
+OUT=$(svc --import example-big.txt)
+check "--import of a file over 16 KB: error=too-big, config untouched" eval 'outhas error=too-big && outhas rc=1 && test ! -f "$DOP_DATA_DIR/config"'
+mkdir -p "$DOP_DATA_DIR"
+_i=1
+while [ "$_i" -le 32 ]; do
+  echo "c$_i system example_setting_$_i 1"
+  _i=$((_i + 1))
+done >"$DOP_DATA_DIR/custom"
+cp "$DOP_DATA_DIR/custom" "$C/custom.before"
+OUT=$(svc --custom-add system example_more 1)
+check "--custom-add with 32 entries: error=full, list unchanged" eval 'outhas error=full && outhas rc=1 && cmp -s "$C/custom.before" "$DOP_DATA_DIR/custom"'
+OUT=$(svc --config adb_enabled usb)
+check "--config adb_enabled usb without a cable state: error=no-usb-detect, not set" eval 'outhas error=no-usb-detect && outhas rc=1 && ! grep -q "^adb_enabled=usb" "$DOP_DATA_DIR/config" 2>/dev/null'
+OUT=$(svc --config mock_location_app com.example.absent)
+check "--config mock_location_app of a missing app: error=not-installed, not set" eval 'outhas error=not-installed && outhas rc=1 && ! grep -q "^mock_location_app=com.example.absent" "$DOP_DATA_DIR/config" 2>/dev/null'
+
+# --mock-apps answers from the cache and starts a scan, and --daemon-start
+# starts a daemon: both leave the caller's cgroups (daemon_detach), so they
+# are not run as root, like the event engine case above.
+if [ "$(id -u)" = 0 ]; then
+  skip "--mock-apps and --daemon-start / --daemon-stop (runs as root: daemon_detach would move this run into other cgroups)"
+else
+  newcase cli-mock-apps
+  mkdir -p "$DOP_DATA_DIR/run" "$FAKE/appops"
+  : >"$FAKE/appops/com.example.holder"
+  printf 'com.example.cached 1 1\ncom.example.nomock 1 0\n' >"$DOP_DATA_DIR/run/mock-scan"
+  OUT=$(svc --mock-apps)
+  check "--mock-apps: holder, config and a scan started" eval 'outhas HOLDER=com.example.holder && outhas CONFIG=skip && outhas SCAN=running && outhas rc=0'
+  check "--mock-apps: cached mock apps and the holder offered, others not" eval 'outhas APP=com.example.cached && outhas APP=com.example.holder && ! outhas APP=com.example.nomock'
+
+  newcase cli-daemon
+  OUT=$(svc --daemon-stop)
+  check "--daemon-stop without a daemon: daemon=stopped rc=0" eval 'outhas daemon=stopped && outhas rc=0'
+  OUT=$(svc --daemon-start)
+  _dp=$(cat "$DOP_DATA_DIR/run/daemon.pid" 2>/dev/null)
+  _bg=$_dp
+  check "--daemon-start: daemon=started rc=0" eval 'outhas daemon=started && outhas rc=0 && test -n "$_dp"'
+  OUT=$(svc --daemon-start)
+  check "--daemon-start again: daemon=already-running" eval 'outhas daemon=already-running && outhas rc=0'
+  OUT=$(svc --daemon-stop)
+  check "--daemon-stop: daemon=stopped rc=0, the daemon gone" eval 'outhas daemon=stopped && outhas rc=0 && gone $_dp'
+  [ -n "$_dp" ] && kill "$_dp" 2>/dev/null
+  _bg=""
+fi
+
 # the job builds the dispatched commit even when main has moved since: the steps whose run text
 # clones or calls `module-ci.sh build` run against a local bare repo whose main has a commit after
 # BASE_SHA. The fixture's .forgejo/module-ci.sh is a marker script that records which commit's copy
