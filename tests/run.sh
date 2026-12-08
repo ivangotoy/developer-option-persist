@@ -1449,9 +1449,8 @@ OUT=$(svc --custom-peek prop persist.example.mode)
 check "--custom-peek: a value over several lines on one line" eval 'test "$OUT" = "value=5 LABEL_adb_enabled=Example TYPE_adb_enabled=raw
 rc=0"'
 
-# --status reads settings from one list per namespace; another setting's
-# value over several lines can hold "<name>=<value>" of a managed one. The
-# name listed twice is read directly instead.
+# Another setting's value over several lines can hold "<name>=<value>" of a
+# managed one; --status shows the managed setting's real value.
 newcase status-list-twice
 mkdir -p "$DOP_DATA_DIR" "$FAKE/settings/global"
 echo 'c1 global example_timeout 30000' >"$DOP_DATA_DIR/custom"

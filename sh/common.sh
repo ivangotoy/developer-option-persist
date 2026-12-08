@@ -742,16 +742,15 @@ read_live() {
   return 1
 }
 
-# Live cache, used only by --status (the WebUI refresh). Instead of one
+# Live cache. Nothing calls it any more: --status reads each value directly,
+# because a value over several lines in `settings list` can pass for another
+# setting's line. It was used only by --status (the WebUI refresh). Instead of one
 # `settings get` per key (a `cmd` call costs 13-30 ms each), it reads
 # `settings list <ns>` once per namespace that has keys and keeps only the
 # lines of the managed keys (grep does the filtering: a shell read loop over
 # hundreds of lines is slower than the calls it saves). Properties are still
 # read one by one: getprop is cheap and a full dump is not. The daemon never
-# uses the cache: it must see the value of the moment. System settings (only
-# custom keys live there) are read one by one too: apps allowed to modify
-# system settings can store a value over several lines, whose lines would read
-# as "<name>=<value>" of a setting that has no line of its own.
+# uses the cache: it must see the value of the moment.
 #
 # live_cache_fill - call after load_config. Sets LIVE_CACHE=1.
 # live_cache_get - for the key set by key_info: sets LIVE_RAW from the cache
@@ -785,22 +784,26 @@ _lc_set() {
 live_cache_fill() {
   LC_global=""
   LC_secure=""
+  LC_system=""
   LC_OK_global=0
   LC_OK_secure=0
   LC_OK_system=0
   _lc_wg=""
   _lc_ws=""
+  _lc_wy=""
   for _lc_k in $KEYS; do
     key_info "$_lc_k"
     case "$KIND" in
       global) _lc_wg="$_lc_wg${_lc_wg:+|}$TARGET" ;;
       secure) _lc_ws="$_lc_ws${_lc_ws:+|}$TARGET" ;;
+      system) _lc_wy="$_lc_wy${_lc_wy:+|}$TARGET" ;;
     esac
   done
   [ -n "$_lc_wg" ] && _lc_set global "$(_lc_raw global "$_lc_wg")"
   [ -n "$_lc_ws" ] && _lc_set secure "$(_lc_raw secure "$_lc_ws")"
+  [ -n "$_lc_wy" ] && _lc_set system "$(_lc_raw system "$_lc_wy")"
   LIVE_CACHE=1
-  unset _lc_k _lc_wg _lc_ws
+  unset _lc_k _lc_wg _lc_ws _lc_wy
   return 0
 }
 
