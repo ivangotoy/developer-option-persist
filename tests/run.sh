@@ -1361,6 +1361,36 @@ check "--config adb_enabled usb without a cable state: error=no-usb-detect, not 
 OUT=$(svc --config mock_location_app com.example.absent)
 check "--config mock_location_app of a missing app: error=not-installed, not set" eval 'outhas error=not-installed && outhas rc=1 && ! grep -q "^mock_location_app=com.example.absent" "$DOP_DATA_DIR/config" 2>/dev/null'
 
+# --import <name> --dry-run (the WebUI's preview before an import): the same
+# checks as the import, nothing written or logged, and its CHANGE lines are
+# exactly what the import then applies. One line is refused by --config's own
+# check (an app that is not installed), one is not a setting at all.
+newcase cli-import-dry
+mkdir -p "$DOP_DATA_DIR/logs" "$DOP_EXPORT_DIR"
+printf 'adb_enabled=0\nprofile=balanced\nlog_level=1\n' >"$DOP_DATA_DIR/config"
+printf 'c1 system screen_off_timeout 30000\n' >"$DOP_DATA_DIR/custom"
+echo "[INFO] example earlier line" >"$DOP_DATA_DIR/logs/service.log"
+printf '%s\n' adb_enabled=1 profile=balanced log_level=2 mock_location_app=com.example.absent example_unknown=1 \
+  'custom=system screen_off_timeout 60000' 'custom=global example_new 5' >"$DOP_EXPORT_DIR/example-dry.txt"
+dry_state() { find "$DOP_DATA_DIR" "$FAKE" -type f -exec cksum {} + 2>/dev/null | sort; }
+dry_state >"$C/state.before"
+OUT=$(svc --import example-dry.txt --dry-run)
+dry_state >"$C/state.after"
+check "--import --dry-run: no file written, no line logged, no setting changed" cmp -s "$C/state.before" "$C/state.after"
+printf '%s\n' "$OUT" | grep '^CHANGE=' >"$C/dry.list"
+printf '%s\n' 'CHANGE=adb_enabled|0|1' 'CHANGE=log_level|1|2' 'CHANGE=system/screen_off_timeout|30000|60000' \
+  'CHANGE=global/example_new|-|5' >"$C/dry.want"
+check "--import --dry-run: the lines that would change, with the value now and the new one" cmp -s "$C/dry.want" "$C/dry.list"
+check "--import --dry-run: counts and dry=1" eval 'outhas changed=4 && outhas same=1 && outhas skipped=2 && outhas dry=1 && outhas rc=0'
+OUT=$(svc --import example-dry.txt)
+dry_applied() {
+  has "$DOP_DATA_DIR/config" adb_enabled=1 && has "$DOP_DATA_DIR/config" log_level=2 &&
+    has "$DOP_DATA_DIR/config" profile=balanced && ! grep -q '^mock_location_app=com.example.absent' "$DOP_DATA_DIR/config" &&
+    grep -qx 'c1 system screen_off_timeout 60000' "$DOP_DATA_DIR/custom" && grep -q '^c2 global example_new 5$' "$DOP_DATA_DIR/custom" &&
+    test "$(grep -c '^c[0-9]' "$DOP_DATA_DIR/custom")" = 2
+}
+check "--import after the dry run: applies exactly the listed changes (changed=4 skipped=2)" eval 'outhas changed=4 && outhas skipped=2 && ! outhas dry=1 && dry_applied'
+
 # --mock-apps answers from the cache and starts a scan, and --daemon-start
 # starts a daemon: both leave the caller's cgroups (daemon_detach), so they
 # are not run as root, like the event engine case above.

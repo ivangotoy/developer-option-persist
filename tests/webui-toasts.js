@@ -109,5 +109,49 @@ function customForm(kind, target, value) {
     'Busy, try again', 'err');
   await expectToast('Custom remove: done', { '--custom-del': 'rc=0\n' }, () => ctx.delCustom('c1'), 'Removed example_mode', 'ok');
 
+  // Import: a dry run first (--import <name> --dry-run); the confirm lists the changes it
+  // answered, one line per setting, and the import itself runs only after OK.
+  const expectThat = (name, cond, detail) => {
+    if (cond) { console.log('ok   ' + name); return; }
+    failed++;
+    console.log('FAIL ' + name);
+    console.log('     ' + detail);
+  };
+  const dryAnswer = 'CHANGE=adb_enabled|0|1\nCHANGE=system/example_mode|-|5\nCHANGE=adb_enabled|1|usb\n' +
+    'changed=3\nsame=0\nskipped=1\ndry=1\nrc=0\n';
+  const importAnswers = { "--import 'b.txt' --dry-run": dryAnswer, "--import 'b.txt'": 'changed=3\nsame=0\nskipped=1\nrc=0\n' };
+  let asked = null, calls = [];
+  const cannedSvc = ctx.svc;
+  ctx.svc = async (args) => { calls.push(args); return cannedSvc(args); };
+  const realImports = () => calls.filter((c) => c.indexOf('--import ') === 0 && c.indexOf('--dry-run') < 0).length;
+  ctx.confirm = (msg) => { asked = msg; return false; };
+  answers = importAnswers; toasts = [];
+  await ctx.doImport('b.txt');
+  expectThat('Import: the confirm lists every change the dry run answered',
+    typeof asked === 'string' && asked.indexOf('adb_enabled: 0 \u2192 usb') >= 0 &&
+      asked.indexOf('system/example_mode: new \u2192 5') >= 0 && asked.indexOf('more than once') >= 0 &&
+      asked.indexOf('1 line(s) not valid here, skipped') >= 0,
+    'confirm text: ' + JSON.stringify(asked));
+  expectThat('Import: cancelled in the confirm, only the dry run ran', calls.length === 1 &&
+    calls[0] === "--import 'b.txt' --dry-run" && realImports() === 0, 'calls: ' + JSON.stringify(calls));
+  ctx.confirm = (msg) => { asked = msg; return true; };
+  calls = [];
+  await expectToast('Import: confirmed, then imported', importAnswers, () => ctx.doImport('b.txt'),
+    'Imported · 3 changed · 1 skipped (see log)', 'err');
+  expectThat('Import: confirmed, dry run first, then one import', calls.length === 2 &&
+    calls[0] === "--import 'b.txt' --dry-run" && calls[1] === "--import 'b.txt'", 'calls: ' + JSON.stringify(calls));
+  asked = null; calls = [];
+  await expectToast('Import: a dry run answer without dry=1 is not shown as a preview',
+    { "--import 'b.txt'": 'changed=1\nsame=0\nskipped=0\nrc=0\n' }, () => ctx.doImport('b.txt'), 'Import failed', 'err');
+  expectThat('Import: no confirm and no second call after an answer without dry=1', asked === null && calls.length === 1,
+    'asked ' + JSON.stringify(asked) + ', calls ' + JSON.stringify(calls));
+  calls = [];
+  await expectToast('Import: nothing to change, no confirm',
+    { "--import 'b.txt' --dry-run": 'changed=0\nsame=4\nskipped=0\ndry=1\nrc=0\n' }, () => ctx.doImport('b.txt'),
+    'Nothing to change in b.txt', 'ok');
+  expectThat('Import: nothing to change, no import call', asked === null && realImports() === 0, 'calls: ' + JSON.stringify(calls));
+  await expectToast('Import: missing file in the dry run',
+    { "--import 'b.txt' --dry-run": 'error=not-found\nrc=1\n' }, () => ctx.doImport('b.txt'), 'File not found', 'err');
+
   process.exit(failed ? 1 : 0);
 })();
