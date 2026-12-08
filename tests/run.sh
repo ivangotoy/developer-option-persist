@@ -1401,6 +1401,31 @@ dry_applied() {
 }
 check "--import with the dry run's sum: applies exactly the listed changes (changed=4 skipped=2)" eval 'outhas changed=4 && outhas skipped=2 && ! outhas dry=1 && dry_applied'
 
+# A backup brought to a fresh install (the WebUI's "after a new ROM"): the export of
+# custom and tuning lines comes back whole, and on the device that wrote it the
+# export lists nothing to change.
+newcase backup-roundtrip
+for _p in 'adb_enabled 1' 'profile battery' 'log_level 2' 'engine poll'; do
+  svc --config $_p >/dev/null
+done
+svc --custom-add system screen_off_timeout 600000 >/dev/null
+svc --custom-add global example_mode 5 >/dev/null
+OUT=$(svc --export)
+_file=$(printf '%s\n' "$OUT" | sed -n 's/^file=//p')
+_src_exp=$DOP_EXPORT_DIR _src_data=$DOP_DATA_DIR
+check "round trip: the export holds the custom and tuning lines" eval 'test -n "$_file" && has "$_src_exp/$_file" "custom=system screen_off_timeout 600000" && has "$_src_exp/$_file" "custom=global example_mode 5" && has "$_src_exp/$_file" profile=battery && has "$_src_exp/$_file" log_level=2 && has "$_src_exp/$_file" engine=poll'
+OUT=$(svc --import "$_file" --dry-run)
+check "round trip: a dry run of the export on the device that wrote it lists nothing" eval 'outhas changed=0 && outhas skipped=0 && outhas dry=1 && ! printf "%s\n" "$OUT" | grep -q "^CHANGE="'
+newcase backup-fresh
+mkdir -p "$DOP_EXPORT_DIR"
+cp "$_src_exp/$_file" "$DOP_EXPORT_DIR/"
+OUT=$(svc --import "$_file")
+check "round trip: import on a fresh install, nothing skipped" eval 'outhas rc=0 && outhas skipped=0'
+check "round trip: the same custom list (kind, name, value)" test "$(cut -d' ' -f2- "$DOP_DATA_DIR/custom" | grep -v '^Custom')" = "$(cut -d' ' -f2- "$_src_data/custom" | grep -v '^Custom')"
+OUT=$(svc --export)
+_file2=$(printf '%s\n' "$OUT" | sed -n 's/^file=//p')
+check "round trip: the fresh install exports the same settings" test "$(grep -v '^#' "$DOP_EXPORT_DIR/$_file2" 2>/dev/null)" = "$(grep -v '^#' "$_src_exp/$_file")"
+
 # --mock-apps answers from the cache and starts a scan, and --daemon-start
 # starts a daemon: both leave the caller's cgroups (daemon_detach), so they
 # are not run as root, like the event engine case above.
