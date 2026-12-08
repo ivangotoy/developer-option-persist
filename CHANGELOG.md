@@ -15,6 +15,7 @@ All notable changes to Developer Options Persist are documented here.
 
 **Fork fixes**
 - The service log is kept near its 128 KB limit also while nothing needs correcting: the periodic full check trims it. Before, it was trimmed only at boot and after a correction.
+- Mock location app picker: an app whose package details did not answer during a scan (package service busy or restarting) is no longer left out until it is updated; the next look at the picker scans it again.
 
 ---
 
