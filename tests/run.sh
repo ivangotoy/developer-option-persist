@@ -1453,11 +1453,24 @@ rc=0"'
 # value over several lines can hold "<name>=<value>" of a managed one. The
 # name listed twice is read directly instead.
 newcase status-list-twice
-mkdir -p "$DOP_DATA_DIR"
-echo 'c1 system screen_off_timeout 30000' >"$DOP_DATA_DIR/custom"
-printf '1\nscreen_off_timeout=99\n' >"$FAKE/settings/system/zz_example_note"
+mkdir -p "$DOP_DATA_DIR" "$FAKE/settings/global"
+echo 'c1 global example_timeout 30000' >"$DOP_DATA_DIR/custom"
+echo 30000 >"$FAKE/settings/global/example_timeout"
+printf '1\nexample_timeout=99\n' >"$FAKE/settings/global/zz_example_note"
 OUT=$(svc --status)
 check "--status: a name listed twice in settings list is read directly (its real value)" eval 'outhas LIVE_c1=30000 && outhas MATCH_c1=1'
+
+# System settings are read one by one in --status, not from settings list:
+# a value over several lines there holds a line "<name>=<value>" for a
+# setting that does not exist, or its own first line is the wanted value.
+newcase status-system-direct
+mkdir -p "$DOP_DATA_DIR"
+printf '%s\n' 'c1 system example_absent 7' 'c2 system example_multi 5' >"$DOP_DATA_DIR/custom"
+printf '1\nexample_absent=7\n' >"$FAKE/settings/system/zz_example_note"
+printf '5\nexample\n' >"$FAKE/settings/system/example_multi"
+OUT=$(svc --status)
+check "--status: a system setting that does not exist is null, not a match, whatever another value holds" eval 'outhas LIVE_c1=null && outhas MATCH_c1=0'
+check "--status: a system value over several lines is not a match of its first line" eval 'outhas "LIVE_c2=5 example" && outhas MATCH_c2=0'
 
 # --import --dry-run on a list one short of full: the lines before count, as
 # in the import. A second new target is past the limit, a repeat of a target
