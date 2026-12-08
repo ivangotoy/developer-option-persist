@@ -1693,6 +1693,13 @@ async function loadLogs() {
   }
 }
 
+// The level is the tag a log line starts with; the same text later in the
+// line is part of the message (a value read from the system, for example).
+function logLevel(line) {
+  var m = /^\[(INFO|WARN|ERROR|DEBUG)\]/.exec(line);
+  return m ? m[1] : '';
+}
+
 function renderLogs() {
   var body = document.getElementById('logBody');
   // Newest lines first. At the top the view shows new lines as they come;
@@ -1703,14 +1710,9 @@ function renderLogs() {
     body.innerHTML = '<span class="log-empty">no log entries</span>';
     return;
   }
-  var levels = ['INFO', 'WARN', 'ERROR', 'DEBUG'];
   var filtered = rawLines.filter(function (line) {
-    var t = line.trim();
-    if (t === '' || t.indexOf('===') === 0) return true;
-    for (var i = 0; i < levels.length; i++) {
-      if (line.indexOf('[' + levels[i] + ']') >= 0) return activeFilters.has(levels[i]);
-    }
-    return true;
+    var lv = logLevel(line);
+    return lv ? activeFilters.has(lv) : true;
   });
   if (!filtered.length) {
     body.innerHTML = '<span class="log-empty">nothing matches the filters</span>';
@@ -1718,11 +1720,7 @@ function renderLogs() {
   }
   filtered.reverse();
   body.innerHTML = filtered.map(function (line) {
-    var cls = 'INFO';
-    if (line.indexOf('[WARN]') >= 0) cls = 'WARN';
-    if (line.indexOf('[ERROR]') >= 0) cls = 'ERROR';
-    if (line.indexOf('[DEBUG]') >= 0) cls = 'DEBUG';
-    return '<span class="log-line ' + cls + '">' + esc(line) + '</span>';
+    return '<span class="log-line ' + (logLevel(line) || 'INFO') + '">' + esc(line) + '</span>';
   }).join('\n');
   body.scrollTop = atTop ? 0 : Math.max(0, body.scrollHeight - fromBottom);
 }

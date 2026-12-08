@@ -218,5 +218,16 @@ function customForm(kind, target, value) {
   await expectToast('Import: missing file in the dry run',
     { "--import 'b.txt' --dry-run": 'error=not-found\nrc=1\n' }, () => ctx.doImport('b.txt'), 'File not found', 'err');
 
+  // The log viewer: a line's level is the tag it starts with. Text in the
+  // message such as "[ERROR]" or "[INFO]" (a value read from the system)
+  // neither colours the line nor decides which filter shows it.
+  ctx.rawLines = ['[INFO] 2026-01-01 00:00:00 Captured original c1=1 [ERROR] example',
+    '[WARN] 2026-01-01 00:00:01 example note [INFO] example'];
+  ctx.activeFilters = new Set(['INFO']);
+  ctx.renderLogs();
+  const logHtml = ctx.document.getElementById('logBody').innerHTML;
+  expectThat('Log: the INFO filter shows the [INFO] line as INFO, and not the [WARN] line that holds "[INFO]"',
+    logHtml === '<span class="log-line INFO">[INFO] 2026-01-01 00:00:00 Captured original c1=1 [ERROR] example</span>', logHtml);
+
   process.exit(failed ? 1 : 0);
 })();
