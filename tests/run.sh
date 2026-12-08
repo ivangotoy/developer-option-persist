@@ -992,6 +992,41 @@ check "silent short write: mock_scan keeps the mock app cache" eval 'cmp -s "$C/
 MODDIR="$M" sh -c '. "$MODDIR/sh/common.sh"; pm() { echo "package:com.example.alpha versionCode:2"; echo "package:com.example.beta versionCode:2"; }; dumpsys() { echo android.permission.ACCESS_MOCK_LOCATION; }; mock_scan' >/dev/null 2>&1
 check "mock_scan: a full write replaces the mock app cache" eval 'grep -qx "com.example.alpha 2 1" "$DOP_DATA_DIR/run/mock-scan" && grep -qx "com.example.beta 2 1" "$DOP_DATA_DIR/run/mock-scan" && test -e "$DOP_DATA_DIR/run/mock-scan.stamp"'
 
+# A package dump without an answer (package service down) is no "does not
+# ask for mock location": the next scan looks the app up again, and the scan
+# is not marked current. Fakes of pm list and dumpsys package in front of PATH;
+# the file dumpsys-dead makes dumpsys package answer nothing.
+newcase mock-scan-noanswer
+mkdir -p "$C/bin"
+cat >"$C/bin/pm" <<'EOF'
+#!/bin/sh
+if [ "$1 $2" = "list packages" ]; then
+  echo "package:com.example.alpha versionCode:2"
+  echo "package:com.example.beta versionCode:2"
+  exit 0
+fi
+exec "$B/pm" "$@"
+EOF
+cat >"$C/bin/dumpsys" <<'EOF'
+#!/bin/sh
+[ "$1" = package ] || exec "$B/dumpsys" "$@"
+[ -f "$FAKE/dumpsys-dead" ] && exit 0
+echo "Package [$2] (0123abc):"
+[ "$2" = com.example.alpha ] && echo "      android.permission.ACCESS_MOCK_LOCATION"
+exit 0
+EOF
+chmod 755 "$C/bin/pm" "$C/bin/dumpsys"
+: >"$FAKE/dumpsys-dead"
+B="$B" PATH="$C/bin:$PATH" sh "$M/service.sh" --mock-scan >/dev/null 2>&1
+rm -f "$FAKE/dumpsys-dead"
+B="$B" PATH="$C/bin:$PATH" sh "$M/service.sh" --mock-scan >/dev/null 2>&1
+check "mock_scan, no answer from dumpsys once: the next scan finds the mock app" eval 'grep -qx "com.example.alpha 2 1" "$DOP_DATA_DIR/run/mock-scan" && grep -qx "com.example.beta 2 0" "$DOP_DATA_DIR/run/mock-scan"'
+echo 1 >"$C/packages.xml"
+rm -f "$DOP_DATA_DIR/run/mock-scan"
+: >"$FAKE/dumpsys-dead"
+B="$B" PATH="$C/bin:$PATH" MODDIR="$M" sh -c '. "$MODDIR/sh/common.sh"; PACKAGES_XML=$0; mock_scan; mock_cache_fresh && echo fresh' "$C/packages.xml" >"$C/fresh.out" 2>&1
+check "mock_scan, no answer from dumpsys: the cache is not marked current" eval 'test ! -s "$C/fresh.out" && test -s "$DOP_DATA_DIR/run/mock-scan"'
+
 # A new custom id that held a deleted key must start clean; if its old
 # snapshot cannot be dropped, nothing is added (it would be restored into
 # the new setting).

@@ -1739,7 +1739,7 @@ wait_for_settings() {
 # therefore incremental: `pm list packages -3 --show-versioncode` gives every
 # user app with its version in one call, and only apps that are new or whose
 # version changed are dumped again. Results are kept per package in
-# MOCK_CACHE ("<pkg> <versionCode> <0|1>"); MOCK_STAMP holds the packages.xml
+# MOCK_CACHE ("<pkg> <versionCode> <0|1|?>"); MOCK_STAMP holds the packages.xml
 # mtime:size the cache matches, which makes the freshness check one stat.
 # Mock location apps are never system apps.
 MOCK_CACHE="$RUN_DIR/mock-scan"
@@ -1809,13 +1809,18 @@ mock_scan() {
         fi
       done <"$MOCK_CACHE"
     fi
-    if [ -z "$_ms_hit" ]; then
-      if dumpsys package "$_ms_p" 2>/dev/null |
-        grep -c 'android\.permission\.ACCESS_MOCK_LOCATION' | grep -qv '^0$'; then
-        _ms_hit=1
-      else
-        _ms_hit=0
-      fi
+    if [ "$_ms_hit" != 0 ] && [ "$_ms_hit" != 1 ]; then
+      # No answer (package service down) is "?", not 0: looked up again.
+      _ms_hit=$(dumpsys package "$_ms_p" 2>/dev/null | (
+        IFS= read -r _ms_l || [ -n "$_ms_l" ] || { echo '?'; exit 0; }
+        if { printf '%s\n' "$_ms_l"; cat; } |
+          grep -c 'android\.permission\.ACCESS_MOCK_LOCATION' | grep -qv '^0$'; then
+          echo 1
+        else
+          echo 0
+        fi
+      )
+    )
     fi
     printf '%s %s %s\n' "$_ms_p" "$_ms_v" "$_ms_hit"
   done >"$_ms_tmp"
@@ -1831,7 +1836,12 @@ mock_scan() {
   })
   if [ -s "$_ms_tmp" ] && _lines_ok "$_ms_tmp" "$_ms_n"; then
     mv -f "$_ms_tmp" "$MOCK_CACHE"
-    printf '%s\n' "$_ms_stamp" >"$MOCK_STAMP"
+    # An app without an answer: not current, the next look scans again.
+    if grep -q ' ?$' "$MOCK_CACHE"; then
+      rm -f "$MOCK_STAMP"
+    else
+      printf '%s\n' "$_ms_stamp" >"$MOCK_STAMP"
+    fi
   fi
   rm -f "$_ms_tmp" 2>/dev/null
   rm -rf "$MOCK_SCAN_LOCK"
