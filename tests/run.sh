@@ -1459,6 +1459,28 @@ printf '1\nscreen_off_timeout=99\n' >"$FAKE/settings/system/zz_example_note"
 OUT=$(svc --status)
 check "--status: a name listed twice in settings list is read directly (its real value)" eval 'outhas LIVE_c1=30000 && outhas MATCH_c1=1'
 
+# --import --dry-run on a list one short of full: the lines before count, as
+# in the import. A second new target is past the limit, a repeat of a target
+# an earlier line added is that target (same or changed), and a stored one
+# can still change.
+newcase cli-import-dry-full
+mkdir -p "$DOP_DATA_DIR" "$DOP_EXPORT_DIR"
+_i=1
+while [ "$_i" -le 31 ]; do
+  echo "c$_i system example_setting_$_i 1"
+  _i=$((_i + 1))
+done >"$DOP_DATA_DIR/custom"
+printf '%s\n' 'custom=system example_new_a 1' 'custom=system example_new_b 2' 'custom=system example_new_a 1' \
+  'custom=system example_setting_1 9' 'custom=system example_setting_1 9' 'custom=system example_new_c 3' \
+  'custom=system example_new_a 7' >"$DOP_EXPORT_DIR/example-full.txt"
+OUT=$(svc --import example-full.txt --dry-run)
+printf '%s\n' "$OUT" | grep '^CHANGE=' >"$C/dry.list"
+printf '%s\n' 'CHANGE=system/example_new_a|-|1' 'CHANGE=system/example_setting_1|1|9' 'CHANGE=system/example_new_a|1|7' >"$C/dry.want"
+check "--import --dry-run on a list one short of full: the changes the import makes" cmp -s "$C/dry.want" "$C/dry.list"
+check "--import --dry-run on a list one short of full: changed=3 same=2 skipped=2" eval 'outhas changed=3 && outhas same=2 && outhas skipped=2 && outhas dry=1'
+OUT=$(svc --import example-full.txt)
+check "--import on a list one short of full: the counts of its dry run" eval 'outhas changed=3 && outhas same=2 && outhas skipped=2 && outhas rc=0 && grep -q "^c32 system example_new_a 7$" "$DOP_DATA_DIR/custom" && ! grep -q example_new_b "$DOP_DATA_DIR/custom"'
+
 # --mock-apps answers from the cache and starts a scan, and --daemon-start
 # starts a daemon: both leave the caller's cgroups (daemon_detach), so they
 # are not run as root, like the event engine case above.

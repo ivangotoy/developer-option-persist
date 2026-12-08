@@ -1105,6 +1105,10 @@ cmd_import() {
         _ci_bad=$((_ci_bad + 1)) ;;
     esac
   done
+  # A dry run writes nothing, so it keeps what the lines before would have
+  # added (_ci_dadd: " kind|target|value", the last one counts) and how many
+  # new targets that is (_ci_dn, counted against the list's limit).
+  _ci_dadd="" _ci_dn=0
   for _ci_p in $_ci_cust; do
     # "|" quoted: unquoted, mksh reads it as a pattern alternative.
     _ci_kind=${_ci_p%%"|"*}
@@ -1114,20 +1118,37 @@ cmd_import() {
     load_config
     _ci_have=0
     _ci_now=-
+    _ci_st=0
     for _ci_k in $CUSTOM_KEYS; do
       key_info "$_ci_k"
       eval "_ci_cur=\$CFG_$_ci_k"
-      [ "$KIND" = "$_ci_kind" ] && [ "$TARGET" = "$_ci_t" ] && _ci_now=$_ci_cur
+      [ "$KIND" = "$_ci_kind" ] && [ "$TARGET" = "$_ci_t" ] && _ci_now=$_ci_cur _ci_st=1
       [ "$KIND" = "$_ci_kind" ] && [ "$TARGET" = "$_ci_t" ] && [ "$_ci_cur" = "$_ci_v" ] && _ci_have=1
     done
+    case "$_ci_dadd" in
+      *" $_ci_kind|$_ci_t|"*)
+        _ci_now=${_ci_dadd##*" $_ci_kind|$_ci_t|"}
+        _ci_now=${_ci_now%% *}
+        _ci_st=1 _ci_have=0
+        [ "$_ci_now" = "$_ci_v" ] && _ci_have=1 ;;
+    esac
     if [ "$_ci_have" -eq 1 ]; then
       _ci_same=$((_ci_same + 1))
       continue
     fi
-    case "$(cmd_custom_add "$_ci_kind" "$_ci_t" "$_ci_v" "$_ci_dry")" in
+    # A target an earlier line added is there: changing it passes the checks.
+    case "$_ci_dadd" in
+      *" $_ci_kind|$_ci_t|"*) _ci_r=rc=0 ;;
+      *) _ci_r=$(cmd_custom_add "$_ci_kind" "$_ci_t" "$_ci_v" "$_ci_dry" "$_ci_dn") ;;
+    esac
+    case "$_ci_r" in
       *rc=0*)
         _ci_set=$((_ci_set + 1))
-        [ "$_ci_dry" = 1 ] && echo "CHANGE=$_ci_kind/$_ci_t|$_ci_now|$_ci_v" ;;
+        if [ "$_ci_dry" = 1 ]; then
+          echo "CHANGE=$_ci_kind/$_ci_t|$_ci_now|$_ci_v"
+          [ "$_ci_st" = 0 ] && _ci_dn=$((_ci_dn + 1))
+          _ci_dadd="$_ci_dadd $_ci_kind|$_ci_t|$_ci_v"
+        fi ;;
       *)
         log_warn "Import: custom $_ci_kind/$_ci_t=$_ci_v not added"
         _ci_bad=$((_ci_bad + 1)) ;;
@@ -1140,7 +1161,7 @@ cmd_import() {
   [ "$_ci_dry" = 1 ] && echo "dry=1" && [ -n "$_ci_h" ] && echo "sum=$_ci_h"
   echo "rc=0"
   unset _ci_f _ci_set _ci_same _ci_bad _ci_pairs _ci_l _ci_k _ci_v _ci_ok _ci_p _ci_cur _t \
-    _ci_cust _ci_kind _ci_t _ci_have _ci_dry _ci_now _ci_sum _ci_name _ci_h
+    _ci_cust _ci_kind _ci_t _ci_have _ci_dry _ci_now _ci_sum _ci_name _ci_h _ci_dadd _ci_dn _ci_st _ci_r
   return 0
 }
 
@@ -1209,6 +1230,8 @@ cmd_custom_add() {
   done
   _cca_new=0
   if [ -z "$_cca_id" ]; then
+    # a dry run: <5> new keys added by the lines before count as stored
+    [ "$4" = 1 ] && _cca_n=$((_cca_n + ${5:-0})) _cca_max=$((_cca_max + ${5:-0}))
     if [ "$_cca_n" -ge "$CUSTOM_MAX" ] || [ "$_cca_max" -ge 999 ]; then
       echo "error=full"
       echo "rc=1"
