@@ -17,6 +17,7 @@ All notable changes to Developer Options Persist are documented here.
 - The service log is kept near its 128 KB limit also while nothing needs correcting: the periodic full check trims it. Before, it was trimmed only at boot and after a correction.
 - Mock location app picker: an app whose package details did not answer during a scan (package service busy or restarting) is no longer left out until it is updated; the next look at the picker scans it again.
 - Import lists what a backup would change (the value now and the new one) and applies nothing before you confirm that list. A backup that another app placed or edited in `/sdcard/dop` now shows its changes first. The list comes from `service.sh --import <file> --dry-run`, which checks the file like the import and writes nothing.
+- Import applies only what its list showed: a backup changed in `/sdcard/dop` while the list is open is not imported ("The file changed after the list - nothing imported"). The dry run answers `sum=<sha256>` of the lines it read, and `service.sh --import <file> <sum>` refuses with `error=changed` when they differ.
 - Releases (fork build) no longer merge upstream changes by themselves: a release stops with "upstream has new commits: merge and review them in main first" until upstream's newest commits are merged into `main` by hand.
 
 ---

@@ -994,7 +994,9 @@ cmd_backups() {
 # every valid line through --config, so each value gets the same checks as a
 # tap in the WebUI. Invalid or unknown lines are skipped and logged.
 # --import <file name> --dry-run - the same checks, but nothing is written or
-# logged: each line that would change is listed as CHANGE=<key>|<now>|<new>.
+# logged: each line that would change is listed as CHANGE=<key>|<now>|<new>,
+# and sum=<sha256 of the lines read>. --import <file name> <sum> imports only
+# when the file still gives those lines (else error=changed).
 cmd_import() {
   case "$1" in
     '' | *[!A-Za-z0-9._-]* | .*)
@@ -1002,8 +1004,8 @@ cmd_import() {
       echo "rc=1"
       return 1 ;;
   esac
-  _ci_dry=0
-  if [ "$2" = --dry-run ]; then _ci_dry=1; _log() { :; }; log_sep() { :; }; fi
+  _ci_dry=0 _ci_sum="" _ci_name=$1
+  if [ "$2" = --dry-run ]; then _ci_dry=1; _log() { :; }; log_sep() { :; }; else _ci_sum=$2; fi
   _ci_f="$EXPORT_DIR/$1"
   if [ ! -f "$_ci_f" ]; then
     echo "error=not-found"
@@ -1069,6 +1071,20 @@ cmd_import() {
     fi
     _ci_pairs="$_ci_pairs $_ci_k=$_ci_v"
   done <"$_ci_f"
+  # The sum covers what is applied below, so a file changed after the dry run is refused.
+  if [ "$_ci_dry" = 1 ] || [ -n "$_ci_sum" ]; then
+    _ci_h=$(resolve_cmd sha256sum) && _ci_h=$(printf '%s\n%s\n' "$_ci_pairs" "$_ci_cust" | $_ci_h 2>/dev/null)
+    _ci_h=${_ci_h%% *}
+    case "$_ci_h" in *[!0-9a-f]*) _ci_h="" ;; esac
+    [ "${#_ci_h}" -eq 64 ] || _ci_h=""
+    if [ "$_ci_dry" = 0 ] && [ "$_ci_h" != "$_ci_sum" ]; then
+      log_warn "Import: $_ci_name changed since its list was shown - nothing imported"
+      echo "error=changed"
+      echo "rc=1"
+      unset _ci_f _ci_set _ci_same _ci_bad _ci_pairs _ci_l _ci_k _ci_v _ci_ok _t _ci_cust _ci_dry _ci_sum _ci_name _ci_h
+      return 1
+    fi
+  fi
 
   # Applied after reading, so the file is closed before any write.
   for _ci_p in $_ci_pairs; do
@@ -1121,10 +1137,10 @@ cmd_import() {
   echo "changed=$_ci_set"
   echo "same=$_ci_same"
   echo "skipped=$_ci_bad"
-  [ "$_ci_dry" = 1 ] && echo "dry=1"
+  [ "$_ci_dry" = 1 ] && echo "dry=1" && [ -n "$_ci_h" ] && echo "sum=$_ci_h"
   echo "rc=0"
   unset _ci_f _ci_set _ci_same _ci_bad _ci_pairs _ci_l _ci_k _ci_v _ci_ok _ci_p _ci_cur _t \
-    _ci_cust _ci_kind _ci_t _ci_have _ci_dry _ci_now
+    _ci_cust _ci_kind _ci_t _ci_have _ci_dry _ci_now _ci_sum _ci_name _ci_h
   return 0
 }
 

@@ -1382,14 +1382,24 @@ printf '%s\n' 'CHANGE=adb_enabled|0|1' 'CHANGE=log_level|1|2' 'CHANGE=system/scr
   'CHANGE=global/example_new|-|5' >"$C/dry.want"
 check "--import --dry-run: the lines that would change, with the value now and the new one" cmp -s "$C/dry.want" "$C/dry.list"
 check "--import --dry-run: counts and dry=1" eval 'outhas changed=4 && outhas same=1 && outhas skipped=2 && outhas dry=1 && outhas rc=0'
-OUT=$(svc --import example-dry.txt)
+_sum=$(printf '%s\n' "$OUT" | sed -n 's/^sum=//p')
+check "--import --dry-run: sum= of the lines read (sha256)" eval 'printf "%s\n" "$_sum" | grep -qx "[0-9a-f]\{64\}"'
+# The file rewritten while the WebUI shows the list: the import with the list's sum applies nothing.
+cp "$DOP_EXPORT_DIR/example-dry.txt" "$C/dry.file"
+cp "$DOP_DATA_DIR/config" "$C/config.before"
+cp "$DOP_DATA_DIR/custom" "$C/custom.before"
+printf 'engine=poll\n' >>"$DOP_EXPORT_DIR/example-dry.txt"
+OUT=$(svc --import example-dry.txt "$_sum")
+check "--import with the sum of a file changed since: error=changed, nothing applied" eval 'outhas error=changed && outhas rc=1 && cmp -s "$C/config.before" "$DOP_DATA_DIR/config" && cmp -s "$C/custom.before" "$DOP_DATA_DIR/custom"'
+cp "$C/dry.file" "$DOP_EXPORT_DIR/example-dry.txt"
+OUT=$(svc --import example-dry.txt "$_sum")
 dry_applied() {
   has "$DOP_DATA_DIR/config" adb_enabled=1 && has "$DOP_DATA_DIR/config" log_level=2 &&
     has "$DOP_DATA_DIR/config" profile=balanced && ! grep -q '^mock_location_app=com.example.absent' "$DOP_DATA_DIR/config" &&
     grep -qx 'c1 system screen_off_timeout 60000' "$DOP_DATA_DIR/custom" && grep -q '^c2 global example_new 5$' "$DOP_DATA_DIR/custom" &&
     test "$(grep -c '^c[0-9]' "$DOP_DATA_DIR/custom")" = 2
 }
-check "--import after the dry run: applies exactly the listed changes (changed=4 skipped=2)" eval 'outhas changed=4 && outhas skipped=2 && ! outhas dry=1 && dry_applied'
+check "--import with the dry run's sum: applies exactly the listed changes (changed=4 skipped=2)" eval 'outhas changed=4 && outhas skipped=2 && ! outhas dry=1 && dry_applied'
 
 # --mock-apps answers from the cache and starts a scan, and --daemon-start
 # starts a daemon: both leave the caller's cgroups (daemon_detach), so they

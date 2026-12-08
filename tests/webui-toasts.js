@@ -117,8 +117,9 @@ function customForm(kind, target, value) {
     console.log('FAIL ' + name);
     console.log('     ' + detail);
   };
+  const SUM = 'ab'.repeat(32);
   const dryAnswer = 'CHANGE=adb_enabled|0|1\nCHANGE=system/example_mode|-|5\nCHANGE=adb_enabled|1|usb\n' +
-    'changed=3\nsame=0\nskipped=1\ndry=1\nrc=0\n';
+    'changed=3\nsame=0\nskipped=1\ndry=1\nsum=' + SUM + '\nrc=0\n';
   const importAnswers = { "--import 'b.txt' --dry-run": dryAnswer, "--import 'b.txt'": 'changed=3\nsame=0\nskipped=1\nrc=0\n' };
   let asked = null, calls = [];
   const cannedSvc = ctx.svc;
@@ -138,8 +139,16 @@ function customForm(kind, target, value) {
   calls = [];
   await expectToast('Import: confirmed, then imported', importAnswers, () => ctx.doImport('b.txt'),
     'Imported · 3 changed · 1 skipped (see log)', 'err');
-  expectThat('Import: confirmed, dry run first, then one import', calls.length === 2 &&
-    calls[0] === "--import 'b.txt' --dry-run" && calls[1] === "--import 'b.txt'", 'calls: ' + JSON.stringify(calls));
+  expectThat('Import: confirmed, dry run first, then one import with the dry run\'s sum', calls.length === 2 &&
+    calls[0] === "--import 'b.txt' --dry-run" && calls[1] === "--import 'b.txt' '" + SUM + "'", 'calls: ' + JSON.stringify(calls));
+  await expectToast('Import: the file changed after the list',
+    { "--import 'b.txt' --dry-run": dryAnswer, "--import 'b.txt'": 'error=changed\nrc=1\n' }, () => ctx.doImport('b.txt'),
+    'The file changed after the list - nothing imported', 'err');
+  asked = null; calls = [];
+  await expectToast('Import: a dry run without a sum is not imported',
+    { "--import 'b.txt' --dry-run": dryAnswer.replace('sum=' + SUM + '\n', '') }, () => ctx.doImport('b.txt'),
+    'Cannot check the file here - nothing imported', 'err');
+  expectThat('Import: no sum, no confirm and no import call', asked === null && realImports() === 0, 'calls: ' + JSON.stringify(calls));
   asked = null; calls = [];
   await expectToast('Import: a dry run answer without dry=1 is not shown as a preview',
     { "--import 'b.txt'": 'changed=1\nsame=0\nskipped=0\nrc=0\n' }, () => ctx.doImport('b.txt'), 'Import failed', 'err');

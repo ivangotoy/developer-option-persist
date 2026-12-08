@@ -1603,17 +1603,20 @@ async function doImport(name) {
       showToast('Nothing to change in ' + name + (skipped ? ' · ' + skipped : ''), skipped ? 'err' : 'ok');
       return;
     }
+    // The import applies only what this list shows (its sum); no sum, no import.
+    if (!/^[0-9a-f]{64}$/.test(p.sum || '')) { showToast('Cannot check the file here - nothing imported', 'err'); return; }
     if (!confirm('Load the settings from ' + name + '? These change:\n\n' + lines.join('\n') +
                  (again ? '\n\nThe file sets some of them more than once (last value shown).' : '') +
                  (skipped ? '\n\n' + skipped + '.' : ''))) return;
-    var out = parseKV(await svc('--import ' + shq(name), 120000));
+    var out = parseKV(await svc('--import ' + shq(name) + ' ' + shq(p.sum), 120000));
     if (out.rc === '0') {
       showToast('Imported · ' + out.changed + ' changed' +
         (out.skipped !== '0' ? ' · ' + out.skipped + ' skipped (see log)' : ''),
         out.skipped !== '0' ? 'err' : 'ok');
     } else {
-      showToast(out.error === 'too-big' ? 'Not a config file (too big)'
-        : (out.error === 'not-found' ? 'File not found' : 'Import failed'), 'err');
+      showToast(out.error === 'changed' ? 'The file changed after the list - nothing imported'
+        : (out.error === 'too-big' ? 'Not a config file (too big)'
+        : (out.error === 'not-found' ? 'File not found' : 'Import failed')), 'err');
     }
   } catch (e) {
     showToast('Error: ' + (e.message || e), 'err');
