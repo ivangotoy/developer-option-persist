@@ -752,8 +752,8 @@ read_live() {
 #
 # live_cache_fill - call after load_config. Sets LIVE_CACHE=1.
 # live_cache_get - for the key set by key_info: sets LIVE_RAW from the cache
-# and returns 0, or returns 1 when that namespace could not be listed (then
-# read_live falls back to a direct read).
+# and returns 0, or returns 1 when that namespace could not be listed or
+# names the key twice (then read_live falls back to a direct read).
 LIVE_CACHE=0
 _NL='
 '
@@ -814,6 +814,10 @@ live_cache_get() {
   [ "$_lc_ok" = 1 ] || return 1
   eval "_lc_c=\$LC_$KIND"
   case "$_lc_c" in
+    *"$_NL$TARGET="*"$_NL$TARGET="*)
+      # Twice: the list has a value over several lines that holds this
+      # name; the direct read tells the real one.
+      return 1 ;;
     *"$_NL$TARGET="*)
       # Last line wins, like a settings file read top to bottom.
       LIVE_RAW=${_lc_c##*"$_NL$TARGET="}

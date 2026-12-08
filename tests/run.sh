@@ -1449,6 +1449,16 @@ OUT=$(svc --custom-peek prop persist.example.mode)
 check "--custom-peek: a value over several lines on one line" eval 'test "$OUT" = "value=5 LABEL_adb_enabled=Example TYPE_adb_enabled=raw
 rc=0"'
 
+# --status reads settings from one list per namespace; another setting's
+# value over several lines can hold "<name>=<value>" of a managed one. The
+# name listed twice is read directly instead.
+newcase status-list-twice
+mkdir -p "$DOP_DATA_DIR"
+echo 'c1 system screen_off_timeout 30000' >"$DOP_DATA_DIR/custom"
+printf '1\nscreen_off_timeout=99\n' >"$FAKE/settings/system/zz_example_note"
+OUT=$(svc --status)
+check "--status: a name listed twice in settings list is read directly (its real value)" eval 'outhas LIVE_c1=30000 && outhas MATCH_c1=1'
+
 # --mock-apps answers from the cache and starts a scan, and --daemon-start
 # starts a daemon: both leave the caller's cgroups (daemon_detach), so they
 # are not run as root, like the event engine case above.
