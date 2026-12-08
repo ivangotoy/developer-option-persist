@@ -176,6 +176,19 @@ function customForm(kind, target, value) {
     'confirm text: ' + JSON.stringify(asked));
   expectThat('Import: cancelled in the confirm, only the dry run ran', calls.length === 1 &&
     calls[0] === "--import 'b.txt' --dry-run" && realImports() === 0, 'calls: ' + JSON.stringify(calls));
+  // A custom value may be "-" or "skip": shown as it is; "-" as the value now is new only for
+  // a setting not in the custom list.
+  const savedStatus = ctx.STATUS;
+  ctx.STATUS = { CUSTOM_KEYS: 'c1', KIND_c1: 'global', TARGET_c1: 'example_stored' };
+  answers = { "--import 'c.txt' --dry-run": 'CHANGE=system/example_skip|-|skip\nCHANGE=system/example_dash|5|-\n' +
+    'CHANGE=global/example_stored|-|3\nchanged=3\nsame=0\nskipped=0\ndry=1\nsum=' + SUM + '\nrc=0\n' };
+  asked = null;
+  await ctx.doImport('c.txt');
+  expectThat('Import: custom values "-" and "skip" shown as they are, "-" now new only when not stored',
+    typeof asked === 'string' && asked.indexOf('system/example_skip: new \u2192 skip') >= 0 &&
+      asked.indexOf('system/example_dash: 5 \u2192 -') >= 0 && asked.indexOf('global/example_stored: - \u2192 3') >= 0,
+    'confirm text: ' + JSON.stringify(asked));
+  ctx.STATUS = savedStatus;
   ctx.confirm = (msg) => { asked = msg; return true; };
   calls = [];
   await expectToast('Import: confirmed, then imported', importAnswers, () => ctx.doImport('b.txt'),
