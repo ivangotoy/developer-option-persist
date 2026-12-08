@@ -1619,7 +1619,10 @@ cmd_status() {
       _st_wait=unlock
     fi
   fi
-  live_cache_fill
+  # Each value is read directly, not from `settings list`: a value over
+  # several lines there passes for another setting's line, or for its own
+  # value cut to the first line, and --status would show a match the daemon
+  # never sees.
   for _st_k in $KEYS; do
     eval "_st_want=\$CFG_$_st_k"
     key_want "$_st_k"

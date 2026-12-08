@@ -1472,6 +1472,20 @@ OUT=$(svc --status)
 check "--status: a system setting that does not exist is null, not a match, whatever another value holds" eval 'outhas LIVE_c1=null && outhas MATCH_c1=0'
 check "--status: a system value over several lines is not a match of its first line" eval 'outhas "LIVE_c2=5 example" && outhas MATCH_c2=0'
 
+# The same for built-in settings in global and secure: a value over several
+# lines is not a match of its first line (the daemon cannot read it), and a
+# planted line does not make an absent setting present.
+newcase status-builtin-direct
+mkdir -p "$DOP_DATA_DIR" "$FAKE/settings/secure"
+svc --config adb_enabled 1 >/dev/null
+svc --config extended_power_menu 1 >/dev/null
+printf '1\nexample\n' >"$FAKE/settings/global/adb_enabled"
+rm -f "$FAKE/settings/secure/extended_power_menu"
+printf '1\nextended_power_menu=1\n' >"$FAKE/settings/secure/aa_example_note"
+OUT=$(svc --status)
+check "--status: a global value over several lines is not a match" eval 'outhas LIVE_adb_enabled=unreadable && outhas MATCH_adb_enabled=0'
+check "--status: a secure setting that does not exist is null, not a match, whatever another value holds" eval 'outhas LIVE_extended_power_menu=null && outhas MATCH_extended_power_menu=0'
+
 # --import --dry-run on a list one short of full: the lines before count, as
 # in the import. A second new target is past the limit, a repeat of a target
 # an earlier line added is that target (same or changed), and a stored one
