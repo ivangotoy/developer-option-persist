@@ -1578,11 +1578,34 @@ async function doExport() {
 }
 
 async function doImport(name) {
-  if (!confirm('Load the settings from ' + name + '?\n' +
-               'Every value is checked first; lines that are not valid are skipped.')) return;
   var btns = document.querySelectorAll('.backup-btn');
   btns.forEach(function (b) { b.disabled = true; });
   try {
+    // A dry run first: the confirm lists what the file would change (one
+    // line per setting), and nothing is applied before the tap on OK.
+    var pre = await svc('--import ' + shq(name) + ' --dry-run', 120000);
+    var p = parseKV(pre);
+    if (p.rc !== '0' || p.dry !== '1') {
+      showToast(p.error === 'too-big' ? 'Not a config file (too big)'
+        : (p.error === 'not-found' ? 'File not found' : 'Import failed'), 'err');
+      return;
+    }
+    var seen = {}, order = [], again = false;
+    pre.split('\n').forEach(function (l) {
+      if (l.indexOf('CHANGE=') !== 0) return;
+      var f = l.slice(7).split('|');
+      if (seen[f[0]]) { seen[f[0]][1] = f[2]; again = true; } else { seen[f[0]] = [f[1], f[2]]; order.push(f[0]); }
+    });
+    var shown = function (v) { return v === '-' ? 'new' : (v === 'skip' ? 'not managed' : v); };
+    var lines = order.map(function (k) { return k + ': ' + shown(seen[k][0]) + ' \u2192 ' + shown(seen[k][1]); });
+    var skipped = p.skipped && p.skipped !== '0' ? p.skipped + ' line(s) not valid here, skipped' : '';
+    if (!lines.length) {
+      showToast('Nothing to change in ' + name + (skipped ? ' · ' + skipped : ''), skipped ? 'err' : 'ok');
+      return;
+    }
+    if (!confirm('Load the settings from ' + name + '? These change:\n\n' + lines.join('\n') +
+                 (again ? '\n\nThe file sets some of them more than once (last value shown).' : '') +
+                 (skipped ? '\n\n' + skipped + '.' : ''))) return;
     var out = parseKV(await svc('--import ' + shq(name), 120000));
     if (out.rc === '0') {
       showToast('Imported · ' + out.changed + ' changed' +
@@ -1594,8 +1617,9 @@ async function doImport(name) {
     }
   } catch (e) {
     showToast('Error: ' + (e.message || e), 'err');
+  } finally {
+    btns.forEach(function (b) { b.disabled = false; });
   }
-  btns.forEach(function (b) { b.disabled = false; });
   await refreshStatus();
   await loadBackups();
   await loadLogs();

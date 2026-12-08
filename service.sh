@@ -993,6 +993,8 @@ cmd_backups() {
 # --import <file name> - reads a config file from EXPORT_DIR and applies
 # every valid line through --config, so each value gets the same checks as a
 # tap in the WebUI. Invalid or unknown lines are skipped and logged.
+# --import <file name> --dry-run - the same checks, but nothing is written or
+# logged: each line that would change is listed as CHANGE=<key>|<now>|<new>.
 cmd_import() {
   case "$1" in
     '' | *[!A-Za-z0-9._-]* | .*)
@@ -1000,6 +1002,8 @@ cmd_import() {
       echo "rc=1"
       return 1 ;;
   esac
+  _ci_dry=0
+  if [ "$2" = --dry-run ]; then _ci_dry=1; _log() { :; }; log_sep() { :; }; fi
   _ci_f="$EXPORT_DIR/$1"
   if [ ! -f "$_ci_f" ]; then
     echo "error=not-found"
@@ -1070,14 +1074,16 @@ cmd_import() {
   for _ci_p in $_ci_pairs; do
     _ci_k=${_ci_p%%=*}
     _ci_v=${_ci_p#*=}
-    load_config
+    [ "$_ci_dry" = 1 ] || load_config
     eval "_ci_cur=\$CFG_$_ci_k"
     if [ "$_ci_cur" = "$_ci_v" ]; then
       _ci_same=$((_ci_same + 1))
       continue
     fi
-    case "$(cmd_config "$_ci_k" "$_ci_v")" in
-      *rc=0*) _ci_set=$((_ci_set + 1)) ;;
+    case "$(cmd_config "$_ci_k" "$_ci_v" "$_ci_dry")" in
+      *rc=0*)
+        _ci_set=$((_ci_set + 1))
+        [ "$_ci_dry" = 1 ] && echo "CHANGE=$_ci_k|$_ci_cur|$_ci_v" && eval "CFG_$_ci_k=\$_ci_v" ;;
       *)
         log_warn "Import: $_ci_k=$_ci_v not applied on this device"
         _ci_bad=$((_ci_bad + 1)) ;;
@@ -1091,17 +1097,21 @@ cmd_import() {
     _ci_t=${_ci_t%"|"*}
     load_config
     _ci_have=0
+    _ci_now=-
     for _ci_k in $CUSTOM_KEYS; do
       key_info "$_ci_k"
       eval "_ci_cur=\$CFG_$_ci_k"
+      [ "$KIND" = "$_ci_kind" ] && [ "$TARGET" = "$_ci_t" ] && _ci_now=$_ci_cur
       [ "$KIND" = "$_ci_kind" ] && [ "$TARGET" = "$_ci_t" ] && [ "$_ci_cur" = "$_ci_v" ] && _ci_have=1
     done
     if [ "$_ci_have" -eq 1 ]; then
       _ci_same=$((_ci_same + 1))
       continue
     fi
-    case "$(cmd_custom_add "$_ci_kind" "$_ci_t" "$_ci_v")" in
-      *rc=0*) _ci_set=$((_ci_set + 1)) ;;
+    case "$(cmd_custom_add "$_ci_kind" "$_ci_t" "$_ci_v" "$_ci_dry")" in
+      *rc=0*)
+        _ci_set=$((_ci_set + 1))
+        [ "$_ci_dry" = 1 ] && echo "CHANGE=$_ci_kind/$_ci_t|$_ci_now|$_ci_v" ;;
       *)
         log_warn "Import: custom $_ci_kind/$_ci_t=$_ci_v not added"
         _ci_bad=$((_ci_bad + 1)) ;;
@@ -1111,9 +1121,10 @@ cmd_import() {
   echo "changed=$_ci_set"
   echo "same=$_ci_same"
   echo "skipped=$_ci_bad"
+  [ "$_ci_dry" = 1 ] && echo "dry=1"
   echo "rc=0"
   unset _ci_f _ci_set _ci_same _ci_bad _ci_pairs _ci_l _ci_k _ci_v _ci_ok _ci_p _ci_cur _t \
-    _ci_cust _ci_kind _ci_t _ci_have
+    _ci_cust _ci_kind _ci_t _ci_have _ci_dry _ci_now
   return 0
 }
 
@@ -1191,6 +1202,8 @@ cmd_custom_add() {
     _cca_id="c$((_cca_max + 1))"
     _cca_new=1
   fi
+  # a dry run (--import --dry-run) ends after the checks
+  [ "$4" = 1 ] && echo "rc=0" && return 0
   # A new id may have been used by a deleted key: start it clean, so its
   # snapshot is taken fresh right before the first write. Without the apply
   # lock that cannot be done, so nothing is added.
@@ -1371,6 +1384,8 @@ cmd_config() {
     echo "rc=1"
     return 1
   fi
+  # a dry run (--import --dry-run) ends after the checks
+  [ "$3" = 1 ] && echo "rc=0" && return 0
 
   write_cfg "$1" "$2" || {
     echo "rc=1"
@@ -1788,7 +1803,7 @@ case "$1" in
   --snapshot) cmd_snapshot ;;
   --export) cmd_export ;;
   --backups) cmd_backups ;;
-  --import) cmd_import "$2" ;;
+  --import) cmd_import "$2" "$3" ;;
   --custom-add) cmd_custom_add "$2" "$3" "$4" ;;
   --custom-del) cmd_custom_del "$2" ;;
   --custom-peek) cmd_custom_peek "$2" "$3" ;;

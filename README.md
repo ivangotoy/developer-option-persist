@@ -295,6 +295,8 @@ See [CHANGELOG.md](CHANGELOG.md).
 
 The zips of this fork are built by `.forgejo/workflows/module-release.yml` from `main` merged with upstream's newest `main`, and published under [Releases](https://git.digtvbg.com/ivangotoy/developer-option-persist/releases) as `developer-option-persist-<version>-ci<run>.zip`. Before the zip is packed the build runs `sh tests/run.sh` on that merged tree; a failed check stops the release. In the released zip `module.prop` carries the release version and versionCode, and `updateJson` points at [`.forgejo/update.json`](https://git.digtvbg.com/ivangotoy/developer-option-persist/raw/branch/main/.forgejo/update.json) of this repo, so a root manager offers the next release of this fork as an update. `module.prop` in the tree stays upstream's.
 
+Import in the WebUI of this fork first runs `service.sh --import <file> --dry-run`: the same checks as the import, nothing written, each change listed as `CHANGE=<setting>|<now>|<new>`; the confirm shows that list and the import runs only after OK.
+
 `sh tests/run.sh` also runs `tests/module-ci-release.sh`, an offline run of the release step against a fake forge (`tests/fake-forge.py`), when bash, python3, git and curl are installed.
 
 ## More KernelSU modules
