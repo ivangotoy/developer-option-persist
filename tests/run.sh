@@ -1559,6 +1559,27 @@ else
   skip "workflow dispatched-commit check (needs python3 and git)"
 fi
 
+# --apply starts a daemon when none runs (cmd_daemon_start), so cases above
+# leave daemons behind: each is stopped by --daemon-stop of its own case, all
+# at once, so none outlives the run.
+_dl=""
+for _c in "$W"/case/*; do
+  [ -f "$_c/data/run/daemon.pid" ] || continue
+  read -r _p <"$_c/data/run/daemon.pid" || continue
+  case "$_p" in '' | *[!0-9]*) continue ;; esac
+  _dl="$_dl $_p"
+  FAKE=$_c/fake DOP_DATA_DIR=$_c/data DOP_EXPORT_DIR=$_c/export DOP_SYSFS=$_c/fake/sys \
+    DOP_ADB_KEYSTORE=$_c/fake/adb_temp_keys.xml sh "$_c/mod/dev-options-persist/service.sh" --daemon-stop >/dev/null 2>&1 &
+done
+wait
+# a daemon that needed kill -9 can take a moment to go
+_i=0
+while ! gone $_dl && [ "$_i" -lt 25 ]; do
+  sleep 0.2
+  _i=$((_i + 1))
+done
+check "no daemon of a case left running after the cases" gone $_dl
+
 # -- .forgejo/module-ci.sh release, offline (tests/module-ci-release.sh) --
 if command -v bash >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 &&
   command -v git >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
