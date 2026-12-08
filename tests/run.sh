@@ -1400,6 +1400,16 @@ dry_applied() {
     test "$(grep -c '^c[0-9]' "$DOP_DATA_DIR/custom")" = 2
 }
 check "--import with the dry run's sum: applies exactly the listed changes (changed=4 skipped=2)" eval 'outhas changed=4 && outhas skipped=2 && ! outhas dry=1 && dry_applied'
+# No sha256sum on the device: the dry run answers no sum (so the WebUI does not
+# import), and an import with a sum applies nothing.
+nosum_import() {
+  sh -c 'f=$1 a=$2; set -- --status; . "$0" >/dev/null; resolve_cmd() { return 1; }; cmd_import "$f" "$a"' "$M/service.sh" "$@" 2>&1
+}
+OUT=$(nosum_import example-dry.txt --dry-run)
+check "--import --dry-run without sha256sum: dry=1 rc=0 and no sum= line" eval 'outhas dry=1 && outhas rc=0 && ! printf "%s\n" "$OUT" | grep -q "^sum="'
+cp "$DOP_DATA_DIR/config" "$C/config.before"
+OUT=$(nosum_import example-dry.txt "$_sum")
+check "--import with a sum but without sha256sum: error=changed, nothing applied" eval 'outhas error=changed && outhas rc=1 && cmp -s "$C/config.before" "$DOP_DATA_DIR/config"'
 
 # A backup brought to a fresh install (the WebUI's "after a new ROM"): the export of
 # custom and tuning lines comes back whole, and on the device that wrote it the
