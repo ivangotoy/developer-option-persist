@@ -23,6 +23,9 @@ All notable changes to Developer Options Persist are documented here.
 - The WebUI status of a setting that exists no longer shows a value that another setting's value over several lines carries under the same name: a name listed twice is read directly.
 - The import list shows what the import does also on a custom list near its limit of 32 and for a file that names one custom setting more than once: new settings past the limit are counted as skipped, a repeat counts as the setting the line before added.
 - The import list shows a custom setting's value `-` or `skip` as it is, not as "new" or "not managed".
+- A setting value over several lines is written to the log as one entry: its lines can no longer show up in the log as entries of their own, such as a false error.
+- The log view takes a line's level (and its colour and filter) from the tag the line starts with, not from the same text inside a value the line shows.
+- The WebUI status reads custom system settings directly instead of from the list of all system settings, so a value over several lines stored by another app can no longer show a missing setting as present and matching, or a value as its first line.
 - Releases (fork build) no longer merge upstream changes by themselves: a release stops with "upstream has new commits: merge and review them in main first" until upstream's newest commits are merged into `main` by hand.
 
 ---
