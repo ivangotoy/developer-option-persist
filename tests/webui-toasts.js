@@ -109,6 +109,38 @@ function customForm(kind, target, value) {
     'Busy, try again', 'err');
   await expectToast('Custom remove: done', { '--custom-del': 'rc=0\n' }, () => ctx.delCustom('c1'), 'Removed example_mode', 'ok');
 
+  // Answers the rows above do not cover: --config refusals, a full list, Export, Restore, Restart.
+  await expectToast('USB only with a computer: no cable state', { '--config': 'error=no-usb-detect\nrc=1\n' },
+    () => ctx.setKey('adb_enabled', 'usb', 'On only while a computer is connected'), 'This device does not show the USB cable state', 'err');
+  ctx.document.getElementById('sel-mock').value = 'com.example.absent';
+  await expectToast('Mock app: not installed', { '--config': 'error=not-installed\nrc=1\n' }, () => ctx.setMock(),
+    'That app is not installed', 'err');
+  ctx.document.getElementById('tog-adb_enabled').checked = true;
+  await expectToast('Switch: a refused write is not a success', { '--config': 'rc=1\n' }, () => ctx.handleToggle('adb_enabled'),
+    'Write failed', 'err');
+  customForm('system', 'example_mode', '5');
+  await expectToast('Custom add: list full', { '--custom-add': 'error=full\nrc=1\n' }, () => ctx.addCustom(), 'The list is full', 'err');
+  customForm('prop', 'example.mode', '5');
+  await expectToast('Custom add: prop outside persist.', { '--custom-add': 'error=bad-target\nrc=1\n' }, () => ctx.addCustom(),
+    'Props must start with persist.', 'err');
+  customForm('system', 'adb_enabled', '1');
+  await expectToast('Custom add: refused name', { '--custom-add': 'error=bad-target\nrc=1\n' }, () => ctx.addCustom(),
+    'Not a valid name (or a built-in setting)', 'err');
+  await expectToast('Export: saved', { '--export': 'file=dop-config-20261208-120000.txt\ndir=/sdcard/dop\nrc=0\n' }, () => ctx.doExport(),
+    'Saved dop-config-20261208-120000.txt', 'ok');
+  await expectToast('Export: folder not creatable', { '--export': 'error=no-dir\ndir=/sdcard/dop\nrc=1\n' }, () => ctx.doExport(),
+    'Cannot create /sdcard/dop', 'err');
+  const restore = () => ctx.doAction('restore');
+  await expectToast('Restore Original: restored, enforcement paused', { '--restore': 'restored=2\npaused=1\nrc=0\n' }, restore,
+    'Restored · enforcement paused', 'ok');
+  await expectToast('Restore Original: restored without a daemon', { '--restore': 'restored=2\npaused=0\nrc=0\n' }, restore,
+    'Original values restored', 'ok');
+  const restart = () => ctx.doAction('daemon');
+  await expectToast('Restart Daemon: restarted', { '--daemon-stop': 'daemon=stopped\nrc=0\n', '--daemon-start': 'daemon=started\nrc=0\n' },
+    restart, 'Daemon restarted', 'ok');
+  await expectToast('Restart Daemon: did not start', { '--daemon-stop': 'daemon=stopped\nrc=0\n', '--daemon-start': 'daemon=failed\nrc=1\n' },
+    restart, 'Daemon failed to start', 'err');
+
   // Import: a dry run first (--import <name> --dry-run); the confirm lists the changes it
   // answered, one line per setting, and the import itself runs only after OK.
   const expectThat = (name, cond, detail) => {
@@ -159,6 +191,8 @@ function customForm(kind, target, value) {
     { "--import 'b.txt' --dry-run": 'changed=0\nsame=4\nskipped=0\ndry=1\nrc=0\n' }, () => ctx.doImport('b.txt'),
     'Nothing to change in b.txt', 'ok');
   expectThat('Import: nothing to change, no import call', asked === null && realImports() === 0, 'calls: ' + JSON.stringify(calls));
+  await expectToast('Import: file too big in the dry run',
+    { "--import 'b.txt' --dry-run": 'error=too-big\nrc=1\n' }, () => ctx.doImport('b.txt'), 'Not a config file (too big)', 'err');
   await expectToast('Import: missing file in the dry run',
     { "--import 'b.txt' --dry-run": 'error=not-found\nrc=1\n' }, () => ctx.doImport('b.txt'), 'File not found', 'err');
 
