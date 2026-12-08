@@ -1436,6 +1436,19 @@ OUT=$(svc --export)
 _file2=$(printf '%s\n' "$OUT" | sed -n 's/^file=//p')
 check "round trip: the fresh install exports the same settings" test "$(grep -v '^#' "$DOP_EXPORT_DIR/$_file2" 2>/dev/null)" = "$(grep -v '^#' "$_src_exp/$_file")"
 
+# A live value over several lines (here a property; a settings value read
+# directly is the same) is answered on one line: its lines are not read as
+# other fields of --status or --custom-peek.
+newcase status-oneline
+mkdir -p "$DOP_DATA_DIR"
+echo 'c1 prop persist.example.mode 5' >"$DOP_DATA_DIR/custom"
+printf '5\nLABEL_adb_enabled=Example\nTYPE_adb_enabled=raw\n' >"$FAKE/props/persist.example.mode"
+OUT=$(svc --status)
+check "--status: a live value over several lines adds no field, shown on one line, not a match" eval '! outhas LABEL_adb_enabled=Example && ! outhas TYPE_adb_enabled=raw && outhas "LIVE_c1=5 LABEL_adb_enabled=Example TYPE_adb_enabled=raw" && outhas MATCH_c1=0'
+OUT=$(svc --custom-peek prop persist.example.mode)
+check "--custom-peek: a value over several lines on one line" eval 'test "$OUT" = "value=5 LABEL_adb_enabled=Example TYPE_adb_enabled=raw
+rc=0"'
+
 # --mock-apps answers from the cache and starts a scan, and --daemon-start
 # starts a daemon: both leave the caller's cgroups (daemon_detach), so they
 # are not run as root, like the event engine case above.

@@ -1263,6 +1263,19 @@ cmd_custom_add() {
   return 0
 }
 
+# one_line <text> - ONE_LINE: the text with each line break as a space. A
+# value read from the system can span lines, and printed as it is its lines
+# would be read as other NAME=value fields of the answer.
+one_line() {
+  ONE_LINE=$1
+  while :; do
+    case "$ONE_LINE" in
+      *"$_NL"*) ONE_LINE="${ONE_LINE%%"$_NL"*} ${ONE_LINE#*"$_NL"}" ;;
+      *) return 0 ;;
+    esac
+  done
+}
+
 # --custom-peek <kind> <target> - prints the current value, so the WebUI can
 # show it before the key is added. Read only.
 cmd_custom_peek() {
@@ -1287,7 +1300,8 @@ cmd_custom_peek() {
       unset _cp_v
       return 1 ;;
   esac
-  printf 'value=%s\n' "$_cp_v"
+  one_line "$_cp_v"
+  printf 'value=%s\n' "$ONE_LINE"
   echo "rc=0"
   unset _cp_v
 }
@@ -1607,6 +1621,9 @@ cmd_status() {
       _st_live="unreadable"
       _st_ok=0
     fi
+    # On one line (one_line); MATCH is unchanged: no wanted value has a space.
+    one_line "$_st_live"
+    _st_live=$ONE_LINE
     printf 'CFG_%s=%s\n' "$_st_k" "$_st_want"
     printf 'WANT_%s=%s\n' "$_st_k" "$_st_now"
     printf 'LIVE_%s=%s\n' "$_st_k" "$_st_live"

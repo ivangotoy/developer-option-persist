@@ -19,6 +19,7 @@ All notable changes to Developer Options Persist are documented here.
 - Import lists what a backup would change (the value now and the new one) and applies nothing before you confirm that list. A backup that another app placed or edited in `/sdcard/dop` now shows its changes first. The list comes from `service.sh --import <file> --dry-run`, which checks the file like the import and writes nothing.
 - Import applies only what its list showed: a backup changed in `/sdcard/dop` while the list is open is not imported ("The file changed after the list - nothing imported"). The dry run answers `sum=<sha256>` of the lines it read, and `service.sh --import <file> <sum>` refuses with `error=changed` when they differ.
 - The import list names each setting like its card and says on, off, hidden, visible or not managed instead of the stored 1, 0 or skip.
+- A setting value over several lines is shown on one line in the WebUI status and the custom setting preview: its lines can no longer pass for other status fields (another card's name or type, which the import list also uses).
 - Releases (fork build) no longer merge upstream changes by themselves: a release stops with "upstream has new commits: merge and review them in main first" until upstream's newest commits are merged into `main` by hand.
 
 ---
