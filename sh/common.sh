@@ -934,9 +934,24 @@ LOG_LEVEL_VAL=1
 
 _ts() { date '+%Y-%m-%d %H:%M:%S' 2>/dev/null; }
 
+# one_line <text> - ONE_LINE: the text with each line break as a space. A
+# value read from the system can span lines, and printed as it is its lines
+# would be read as other NAME=value fields of an answer, or as other entries
+# of the log.
+one_line() {
+  ONE_LINE=$1
+  while :; do
+    case "$ONE_LINE" in
+      *"$_NL"*) ONE_LINE="${ONE_LINE%%"$_NL"*} ${ONE_LINE#*"$_NL"}" ;;
+      *) return 0 ;;
+    esac
+  done
+}
+
 _log() {
   [ -d "$LOG_DIR" ] || mkdir -p "$LOG_DIR" 2>/dev/null
-  printf '[%s] %s %s\n' "$1" "$(_ts)" "$2" >>"$LOG_FILE" 2>/dev/null
+  one_line "$2"
+  printf '[%s] %s %s\n' "$1" "$(_ts)" "$ONE_LINE" >>"$LOG_FILE" 2>/dev/null
 }
 
 log_error() { _log ERROR "$*"; return 0; }

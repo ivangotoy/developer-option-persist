@@ -1481,6 +1481,16 @@ check "--import --dry-run on a list one short of full: changed=3 same=2 skipped=
 OUT=$(svc --import example-full.txt)
 check "--import on a list one short of full: the counts of its dry run" eval 'outhas changed=3 && outhas same=2 && outhas skipped=2 && outhas rc=0 && grep -q "^c32 system example_new_a 7$" "$DOP_DATA_DIR/custom" && ! grep -q example_new_b "$DOP_DATA_DIR/custom"'
 
+# A live value over several lines reaches the log on one line: its lines are
+# not read as other entries of the log (here one that looks like an error).
+newcase log-oneline
+mkdir -p "$DOP_DATA_DIR"
+echo 'c1 global example_note 5' >"$DOP_DATA_DIR/custom"
+printf '1\n[ERROR] 2026-01-01 00:00:00 example entry\n' >"$FAKE/settings/global/example_note"
+svc --apply >/dev/null
+OUT=$(svc --log 50)
+check "log: a live value over several lines is one entry, the value kept on its line" eval '! printf "%s\n" "$OUT" | grep -q "^\[ERROR\] 2026-01-01" && printf "%s\n" "$OUT" | grep -q "^\[INFO\] .* Captured original c1=1 \[ERROR\] 2026-01-01 00:00:00 example entry$" && printf "%s\n" "$OUT" | grep -q "^\[INFO\] .* c1: 1 \[ERROR\] 2026-01-01 00:00:00 example entry -> 5$"'
+
 # --mock-apps answers from the cache and starts a scan, and --daemon-start
 # starts a daemon: both leave the caller's cgroups (daemon_detach), so they
 # are not run as root, like the event engine case above.

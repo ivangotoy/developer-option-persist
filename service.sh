@@ -1286,19 +1286,6 @@ cmd_custom_add() {
   return 0
 }
 
-# one_line <text> - ONE_LINE: the text with each line break as a space. A
-# value read from the system can span lines, and printed as it is its lines
-# would be read as other NAME=value fields of the answer.
-one_line() {
-  ONE_LINE=$1
-  while :; do
-    case "$ONE_LINE" in
-      *"$_NL"*) ONE_LINE="${ONE_LINE%%"$_NL"*} ${ONE_LINE#*"$_NL"}" ;;
-      *) return 0 ;;
-    esac
-  done
-}
-
 # --custom-peek <kind> <target> - prints the current value, so the WebUI can
 # show it before the key is added. Read only.
 cmd_custom_peek() {
