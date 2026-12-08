@@ -934,6 +934,30 @@ zip_paths_ok() {
   return 0
 }
 check "module-ci.conf pack_paths leave out tests/" zip_paths_ok
+# The release build tests the merged tree before it packs it: module-ci.sh build-user (the build
+# user's half of `module-ci.sh build`) runs build() of the conf in a workdir whose tests/run.sh is
+# a stub. A failing stub leaves no module.zip; a passing one runs before the zip is packed.
+build_user() { # build_user <exit code of the stub tests/run.sh>
+  _bw=$W/build-$1
+  mkdir -p "$_bw/tests" "$_bw/.forgejo/" "$_bw/.ci-out" || return 1
+  cp "$REPO/.forgejo/module-ci.sh" "$REPO/.forgejo/module-ci.conf" "$_bw/.forgejo/" || return 1
+  for _p in $(sed -n 's/^[[:space:]]*pack_paths[[:space:]]//p' "$REPO/.forgejo/module-ci.conf"); do
+    cp -R "$REPO/$_p" "$_bw/$_p" || return 1
+  done
+  printf '#!/bin/sh\n[ -e .ci-out/module.zip ] || echo before-zip >tests/ran\nexit %s\n' "$1" >"$_bw/tests/run.sh"
+  (cd "$_bw" && SERVER_URL=https://forge.invalid REPOSITORY=example/developer-option-persist BASE_SHA=0 \
+    bash .forgejo/module-ci.sh build-user "$_bw") >"$_bw.out" 2>&1
+}
+if command -v bash >/dev/null 2>&1 && command -v zip >/dev/null 2>&1; then
+  build_user 1
+  _brc=$?
+  check "release build: a failing tests/run.sh fails the build, no module.zip" eval 'test "$_brc" != 0 && test ! -e "$W/build-1/.ci-out/module.zip"'
+  build_user 0
+  _brc=$?
+  check "release build: tests/run.sh passes, then the zip is packed" eval 'test "$_brc" = 0 && test -s "$W/build-0/.ci-out/module.zip" && test "$(cat "$W/build-0/tests/ran" 2>/dev/null)" = before-zip'
+else
+  skip "release build runs tests/run.sh (needs bash and zip)"
+fi
 
 # A stalled forge must fail the workflow's own curl calls, not hold the job
 # until its timeout.

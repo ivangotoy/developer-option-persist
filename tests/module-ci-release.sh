@@ -115,6 +115,8 @@ scenario() {
   printf '[user]\n\tname = Example Dev\n\temail = dev@example.invalid\n[init]\n\tdefaultBranch = main\n' > "$GIT_CONFIG_GLOBAL"
   printf '[url "file://%s/upstream.git"]\n\tinsteadOf = https://github.com/nikakvo/developer-option-persist.git\n' "$S" >> "$GIT_CONFIG_GLOBAL"
   (cd "$REPO" && tar -c --exclude=./.git --exclude=./.ci-out .) | tar -x -C "$S/seed"
+  # build() of the conf runs tests/run.sh, which runs this harness: the fixture's copy passes at once
+  printf '#!/bin/sh\nexit 0\n' > "$S/seed/tests/run.sh"
   [ -n "$2" ] && printf '%s\n' "$2" >> "$S/seed/.forgejo/module-ci.conf"
   # the update.json main publishes before this release: versionCode 1, or PUB=<versionCode>,
   # PUB=none (no file), PUB=bad (no versionCode in it), PUB=garbage (not JSON); never the repo's
