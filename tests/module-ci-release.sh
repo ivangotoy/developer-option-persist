@@ -102,8 +102,9 @@ sys.exit(128 - rc if rc < 0 else rc)
 PY
 }
 
-# scenario NAME CONF_LINES VERSION FAIL - fork main (BASE) and upstream (one new commit)
-# from this tree, a build of their merge like the build step makes, then the release.
+# scenario NAME CONF_LINES VERSION FAIL - fork main (BASE) from this tree, holding upstream main
+# (merged by hand: the build refuses anything else), a build of BASE like the build step makes,
+# then the release.
 # A `( set -e; ... )` fixture block is checked by its status on the next line, never as
 # `( ... ) || bad`: on the left of || bash turns set -e off and only the last step counts.
 scenario() {
@@ -146,9 +147,7 @@ scenario() {
     "$REAL_GIT" init -q --bare "$S/origin.git"
     "$REAL_GIT" init -q --bare "$S/upstream.git"
     "$REAL_GIT" push -q "$S/origin.git" main:refs/heads/main
-    # UP_MERGED=1: upstream main is already in fork main (the state after a merge by hand)
-    if [ -n "${UP_MERGED:-}" ]; then "$REAL_GIT" push -q "$S/upstream.git" main:refs/heads/main
-    else "$REAL_GIT" push -q "$S/upstream.git" up:refs/heads/main; fi
+    "$REAL_GIT" push -q "$S/upstream.git" main:refs/heads/main
   )
   [ $? = 0 ] || { bad "$1: fixture repos"; return 1; }
   BASE=$("$REAL_GIT" -C "$S/seed" rev-parse main)
@@ -182,11 +181,14 @@ scenario() {
     "$REAL_GIT" checkout -q -B main "$BASE"
     "$REAL_GIT" fetch -q https://github.com/nikakvo/developer-option-persist.git main
     up=$("$REAL_GIT" rev-parse FETCH_HEAD)
-    "$REAL_GIT" merge-base --is-ancestor "$up" HEAD ||
-      "$REAL_GIT" merge -q --no-ff --no-edit -m "Merge nikakvo/developer-option-persist main ${up:0:12}" "$up"
+    "$REAL_GIT" merge-base --is-ancestor "$up" HEAD
     mkdir .ci-out
-    [ "$("$REAL_GIT" rev-parse HEAD)" = "$BASE" ] || "$REAL_GIT" bundle create -q .ci-out/merge.bundle "$BASE..main"
-    printf '%s\n%s\n' "$("$REAL_GIT" rev-parse HEAD)" "$up" > .ci-out/src
+    # PLANT=1: a .ci-out/src naming another commit and a merge.bundle, as an older build step
+    # left them (or a build user could write them): the release reads neither
+    if [ -n "${PLANT:-}" ]; then
+      printf '%s\n%s\n' "$("$REAL_GIT" -C "$S/seed" rev-parse up)" "$up" > .ci-out/src
+      "$REAL_GIT" -C "$S/seed" bundle create -q "$S/src/.ci-out/merge.bundle" main..up
+    fi
     printf 'nikakvo/developer-option-persist@main %s\n' "${up:0:12}" > .ci-out/desc
     WORK="$S/src" OUT="$S/src/.ci-out"
     pack_paths() {
@@ -203,7 +205,6 @@ PY
     build
   )
   [ $? = 0 ] || { bad "$1: build outputs"; return 1; }
-  SRC=$(head -n1 "$S/src/.ci-out/src")
 
   rm -f "$S/port"
   FAKE_FORGE_FAIL="$4" FAKE_FORGE_HOLD="${HOLD:-}" FAKE_FORGE_HOLD2="${HOLD2:-}" FAKE_FORGE_FLAKY="${FLAKY:-}" FAKE_FORGE_MARK="$S/held" \
@@ -309,7 +310,7 @@ GET /$REPOSITORY/releases/download/$TAG/$ZIP_NAME anon
 GET /$REPOSITORY/raw/branch/main/.forgejo/update.json anon
 EOF
 check "release: forge calls in order (draft, upload, download-verify, publish, tag, anon download, update.json)" same_file "$S/want" "$S/calls"
-check "release: merge pushed to main before the update.json commit" [ "$("$REAL_GIT" --git-dir "$S/origin.git" rev-parse main^ 2>/dev/null)" = "$SRC" ]
+check "release: update.json commit right on top of the dispatched commit" [ "$("$REAL_GIT" --git-dir "$S/origin.git" rev-parse main^ 2>/dev/null)" = "$BASE" ]
 check "release: update.json commit message" [ "$("$REAL_GIT" --git-dir "$S/origin.git" log -1 --format=%s main 2>/dev/null)" = "update.json: $TAG (versionCode $VC)" ]
 check "release: update.json versionCode" [ "$(origin_show .forgejo/update.json | json_get versionCode)" = "$VC" ]
 check "release: update.json zipUrl" [ "$(origin_show .forgejo/update.json | json_get zipUrl)" = "$SERVER_URL/$REPOSITORY/releases/download/$TAG/$ZIP_NAME" ]
@@ -323,7 +324,7 @@ check "release: its body carries the versionCode the next release reads" [ "$(re
 check "release: root module.prop untouched without SYNC_ROOT_PROP" bash -c '[ "$1" = "$2" ]' _ "$(origin_show module.prop)" "$(cat "$REPO/module.prop")"
 
 check "release: token in no curl or git argv" no_token_in_argv
-check "release: git clone and pushes get the token from the environment" bash -c 'grep -qx clone "$1" && [ "$(grep -cx push "$1")" = 2 ]' _ "$S/log/git-env-auth"
+check "release: git clone and the one push (update.json) get the token from the environment" bash -c 'grep -qx clone "$1" && [ "$(grep -cx push "$1")" = 1 ]' _ "$S/log/git-env-auth"
 check "release: header file removed after success" tmp_empty
 check "release: every curl call has --connect-timeout 30 --max-time 600" curl_timeouts
 check "release: --retry on GET API calls only, never POST/PATCH/DELETE" retry_reads_only
@@ -334,15 +335,12 @@ check "release: --retry on GET API calls only, never POST/PATCH/DELETE" retry_re
 LATE_PATH="$W/late" scenario late-head "" "" ""
 check "head -c touching the pipe after its data: released" bash -c '[ "$1" = 0 ] && [ -f "$2/log/late-head" ]' _ "$RC" "$S"
 
-# ---------- upstream already merged into main: nothing to merge or push before the publish ----------
+# ---------- a .ci-out/src and merge.bundle in the build output are not read ----------
 
-UP_MERGED=1 scenario release-merged "" "" ""
-check "upstream already merged: exits 0" [ "$RC" = 0 ]
-check "upstream already merged: built from the dispatched commit itself" [ "$SRC" = "$BASE" ]
-check "upstream already merged: same forge calls as a release with a merge" same_file "$W/release/want" "$S/calls"
-check "upstream already merged: update.json commit right on top of the dispatched commit" [ "$("$REAL_GIT" --git-dir "$S/origin.git" rev-parse main^ 2>/dev/null)" = "$BASE" ]
-check "upstream already merged: one push (update.json), none for a merge" bash -c 'grep -qx clone "$1" && [ "$(grep -cx push "$1")" = 1 ]' _ "$S/log/git-env-auth"
-check "upstream already merged: update.json versionCode" [ "$(origin_show .forgejo/update.json | json_get versionCode)" = "$VC" ]
+PLANT=1 scenario planted "" "" ""
+check "planted .ci-out/src and merge.bundle: released" [ "$RC" = 0 ]
+check "planted .ci-out/src and merge.bundle: tag and update.json commit on the dispatched commit" bash -c '[ "$(grep -c "^PATCH " "$1")" = 1 ] && [ "$("$2" --git-dir "$3/origin.git" rev-parse main^)" = "$4" ]' _ "$S/calls" "$REAL_GIT" "$S" "$BASE"
+check "planted .ci-out/src and merge.bundle: nothing pushed but update.json" bash -c '[ "$(grep -cx push "$1")" = 1 ]' _ "$S/log/git-env-auth"
 
 # ---------- failure after the draft exists ----------
 
@@ -370,7 +368,7 @@ check "draft-state read answered 500 once after a failed upload: header file rem
 scenario fail-publish "" "" publish
 check "publish failure: exits non-zero" [ "$RC" != 0 ]
 check "publish failure: draft deleted" grep -qx "DELETE $A/releases/1 auth" "$S/calls"
-check "publish failure: merge already on main, no update.json commit" [ "$("$REAL_GIT" --git-dir "$S/origin.git" rev-parse main 2>/dev/null)" = "$SRC" ]
+check "publish failure: main not moved, no update.json commit" [ "$("$REAL_GIT" --git-dir "$S/origin.git" rev-parse main 2>/dev/null)" = "$BASE" ]
 check "publish failure: header file removed" tmp_empty
 
 # ---------- publish applied by the forge, reply lost ----------
@@ -385,7 +383,7 @@ check "publish reply lost: published release not deleted" not grep -q "^DELETE "
 scenario fail-after-publish "" "" tag-unreadable
 check "failure after publish: exits non-zero" [ "$RC" != 0 ]
 check "failure after publish: published release not deleted" bash -c 'grep -q "^PATCH $1/releases/1 auth$" "$2" && ! grep -q "^DELETE " "$2"' _ "$A" "$S/calls"
-check "failure after publish: update.json not committed" [ "$("$REAL_GIT" --git-dir "$S/origin.git" rev-parse main 2>/dev/null)" = "$SRC" ]
+check "failure after publish: update.json not committed" [ "$("$REAL_GIT" --git-dir "$S/origin.git" rev-parse main 2>/dev/null)" = "$BASE" ]
 check "failure after publish: logged that update.json still names the previous release" grep -qF "release $TAG is published but .forgejo/update.json in main was not updated" "$S/out"
 check "failure after publish: header file removed" tmp_empty
 
@@ -473,7 +471,7 @@ nothing_published() {
 PUB=$VC scenario published-same "" "" ""
 check "versionCode $VC already published by main: released as $((VC + 1))" released_as "$((VC + 1))"
 check "versionCode $VC already published by main: says so" grep -qF "versionCode $VC is not above $VC (.forgejo/update.json in main $VC, highest release 0): releasing as $((VC + 1))" "$S/out"
-UP_MERGED=1 TIP_PUB=$VC scenario tip-moved "" "" ""
+TIP_PUB=$VC scenario tip-moved "" "" ""
 check "main moved past the dispatched commit with versionCode $VC: released as $((VC + 1)) on top of it" on_top_of_tip "$((VC + 1))"
 seed_releases "$W/redispatch.json" 4:pub:$((VC - 2)) 5:pub:"$VC"
 PUB=$((VC - 1)) RELEASES="$W/redispatch.json" scenario redispatch "" "" ""
@@ -663,5 +661,44 @@ printf 'build() { : > "$OUT/started"; sleep 30; }\n' > "$G/src/.forgejo/module-c
 RC=$?
 check "build step ended by TERM: exits non-zero" [ "$RC" != 0 ]
 check "build step ended by TERM: the build user's kill -9 -1 still reached the recording stub" grep -qx "kill -9 -1" "$S/setpriv-refused"
+
+# ---------- build step: upstream must already be in the dispatched commit ----------
+# Upstream is merged and reviewed in main by hand; the build never merges it. up_case NAME
+# new|merged: a local bare upstream whose main has one commit the dispatched commit lacks
+# (new), or is the dispatched commit (merged). Same stubs as the build step cases above.
+up_case() {
+  G="$W/$1"
+  mkdir -p "$G/src/.forgejo"
+  cp "$REPO/.forgejo/module-ci.sh" "$G/src/.forgejo/"
+  printf 'UPSTREAM_URL=file://%s/upstream.git\nUPSTREAM_BRANCH=main\nbuild() { : > "$OUT/module.zip"; }\n' "$G" > "$G/src/.forgejo/module-ci.conf"
+  (
+    set -e
+    cd "$G/src"
+    "$REAL_GIT" init -q
+    "$REAL_GIT" add -A && "$REAL_GIT" commit -q -m "example base"
+    "$REAL_GIT" init -q --bare "$G/upstream.git"
+    if [ "$2" = merged ]; then
+      "$REAL_GIT" push -q "$G/upstream.git" main:refs/heads/main
+    else
+      "$REAL_GIT" checkout -q -b up
+      echo "upstream change" > example-upstream.txt
+      "$REAL_GIT" add example-upstream.txt && "$REAL_GIT" commit -q -m "example upstream change"
+      "$REAL_GIT" push -q "$G/upstream.git" up:refs/heads/main
+      "$REAL_GIT" checkout -q main
+    fi
+  )
+  [ $? = 0 ] || bad "$1: fixture repos"
+  UPBASE=$("$REAL_GIT" -C "$G/src" rev-parse main)
+  (cd "$G" && env -u WORK -u OUT -u BUILD_UID PATH="$S/bin:$PATH" SERVER_URL=http://127.0.0.1:1 \
+    REPOSITORY="$REPOSITORY" BASE_SHA="$UPBASE" \
+    timeout 60 bash "$REPO/.forgejo/module-ci.sh" build "$G/src") > "$G/out" 2>&1
+  RC=$?
+}
+up_case build-up-new new
+check "build step, upstream has new commits: refuses and says to merge and review them in main first" bash -c '[ "$1" != 0 ] && grep -qF "upstream has new commits: merge and review them in main first" "$2"' _ "$RC" "$G/out"
+check "build step, upstream has new commits: no merge made, nothing built" bash -c '[ "$("$1" -C "$2/src" rev-parse HEAD)" = "$3" ] && [ ! -e "$2/src/.ci-out/module.zip" ] && [ ! -e "$2/src/.ci-out/merge.bundle" ]' _ "$REAL_GIT" "$G" "$UPBASE"
+up_case build-up-merged merged
+check "build step, upstream already in main: built from the dispatched commit" bash -c '[ "$1" = 0 ] && [ -e "$2/src/.ci-out/module.zip" ] && [ "$("$3" -C "$2/src" rev-parse HEAD)" = "$4" ]' _ "$RC" "$G" "$REAL_GIT" "$UPBASE"
+check "build step, upstream already in main: release note names the upstream commit" grep -q "@main ${UPBASE:0:12}" "$G/src/.ci-out/desc"
 
 exit 0

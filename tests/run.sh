@@ -934,7 +934,7 @@ zip_paths_ok() {
   return 0
 }
 check "module-ci.conf pack_paths leave out tests/" zip_paths_ok
-# The release build tests the merged tree before it packs it: module-ci.sh build-user (the build
+# The release build tests the dispatched tree before it packs it: module-ci.sh build-user (the build
 # user's half of `module-ci.sh build`) runs build() of the conf in a workdir whose tests/run.sh is
 # a stub. A failing stub leaves no module.zip; a passing one runs before the zip is packed.
 build_user() { # build_user <exit code of the stub tests/run.sh>
