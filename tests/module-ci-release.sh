@@ -719,14 +719,14 @@ awk '/- name: Release/ { r = 1; next }
      on && /^ *$/ { print ""; next }
      on { if (match($0, /^ */) && RLENGTH >= ind) { print substr($0, ind + 1); next } exit }' "$REPO/.forgejo/workflows/module-release.yml" > "$EW/step.sh"
 for t in curl git bash; do
-    printf '#!/bin/sh\nif [ -n "${RELEASE_TOKEN+x}" ]; then echo "%s token-in-env"; else echo "%s clean"; fi >> "%s"\n' "$t" "$t" "$EW/calls" > "$EW/bin/$t"
+    printf '#!/bin/sh\nif [ -n "${RELEASE_TOKEN+x}${FORGEJO_TOKEN+x}${GITHUB_TOKEN+x}" ]; then echo "%s token-in-env"; else echo "%s clean"; fi >> "%s"\n' "$t" "$t" "$EW/calls" > "$EW/bin/$t"
     chmod 755 "$EW/bin/$t"
 done
 REALBASH="$(command -v bash)"
 : > "$EW/calls"
 if ! grep -q '^git_auth() {' "$EW/env.sh" || ! grep -q '^api() {' "$EW/env.sh"; then
     bad "release token: RELEASE_TOKEN check, api() or git_auth() not found in module-ci.sh"
-elif env PATH="$EW/bin:$PATH" TMPDIR="$EW" RELEASE_TOKEN=fixture-token RUN_NUMBER=7 "$REALBASH" "$EW/env.sh" > "$EW/err" 2>&1 \
+elif env -u FORGEJO_TOKEN -u GITHUB_TOKEN PATH="$EW/bin:$PATH" TMPDIR="$EW" RELEASE_TOKEN=fixture-token RUN_NUMBER=7 "$REALBASH" "$EW/env.sh" > "$EW/err" 2>&1 \
     && [ "$(sort "$EW/calls" | tr '\n' ' ')" = "curl clean git clean " ]; then
     ok "release token: module-ci.sh runs curl and git without RELEASE_TOKEN in their environment"
 else
@@ -735,10 +735,10 @@ fi
 : > "$EW/calls"
 if ! grep -q 'module-ci.sh release' "$EW/step.sh"; then
     bad "release token: the Release step's run block was not found in the workflow"
-elif (cd "$EW" && env PATH="$EW/bin:$PATH" RELEASE_TOKEN=fixture-token SERVER_URL=https://forge.invalid \
+elif (cd "$EW" && env PATH="$EW/bin:$PATH" FORGEJO_TOKEN="$(printf 'fixture-%s' forge)" GITHUB_TOKEN="$(printf 'fixture-%s' gh)" RELEASE_TOKEN=fixture-token SERVER_URL=https://forge.invalid \
         REPOSITORY=example/mod BASE_SHA=0123 RUN_NUMBER=7 "$REALBASH" -e step.sh) > "$EW/step.err" 2>&1 \
     && [ "$(tr '\n' ' ' < "$EW/calls")" = "curl clean bash token-in-env " ]; then
-    ok "release token: the Release step fetches module-ci.sh without RELEASE_TOKEN, the script gets it"
+    ok "release token: the Release step fetches module-ci.sh without RELEASE_TOKEN, FORGEJO_TOKEN or GITHUB_TOKEN, the script gets it"
 else
     bad "release token: Release step children: $(tr '\n' ' ' < "$EW/calls") $(tail -n 1 "$EW/step.err")"
 fi
