@@ -48,5 +48,6 @@ jobs:
           RUN_NUMBER: ${{ github.run_number }}
         run: |
           set -eu
-          curl -fsS --connect-timeout 30 --max-time 120 -o module-ci.sh "$SERVER_URL/$REPOSITORY/raw/commit/$BASE_SHA/.forgejo/module-ci.sh"
+          # the fetch needs no token: only module-ci.sh gets RELEASE_TOKEN
+          env -u RELEASE_TOKEN curl -fsS --connect-timeout 30 --max-time 120 -o module-ci.sh "$SERVER_URL/$REPOSITORY/raw/commit/$BASE_SHA/.forgejo/module-ci.sh"
           bash module-ci.sh release src
