@@ -149,7 +149,9 @@ fi
 : "${RELEASE_TOKEN:?}" "${RUN_NUMBER:?}"
 # the token stays a shell variable: no child process (curl, git, python3, unzip) gets it in its
 # environment
-export -n RELEASE_TOKEN
+# nor does the forge's automatic token (FORGEJO_TOKEN, GITHUB_TOKEN, in every step's environment),
+# which is not used here at all: every *TOKEN* variable loses its export
+for v in $(compgen -e); do case "$v" in *TOKEN*) export -n "$v" ;; esac; done
 API="$SERVER_URL/api/v1/repos/$REPOSITORY"
 # The token never goes into argv: curl reads the header from a 0600 file that is removed
 # on exit, git gets it through GIT_CONFIG_* environment variables
