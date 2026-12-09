@@ -701,6 +701,17 @@ up_case build-up-merged merged
 check "build step, upstream already in main: built from the dispatched commit" bash -c '[ "$1" = 0 ] && [ -e "$2/src/.ci-out/module.zip" ] && [ "$("$3" -C "$2/src" rev-parse HEAD)" = "$4" ]' _ "$RC" "$G" "$REAL_GIT" "$UPBASE"
 check "build step, upstream already in main: release note names the upstream commit" grep -q "@main ${UPBASE:0:12}" "$G/src/.ci-out/desc"
 
+# release env: an environment entry whose name is no shell identifier stays exported in bash and
+# reaches every child; release mode must drop it. Real: the start block cut from module-ci.sh, then a
+# child (env) that records its environment.
+XW="$W/release-xenv"; rm -rf "$XW"; mkdir -p "$XW"
+{ echo 'set -euo pipefail'; sed -n '/^# bash hands environment entries whose names are no shell identifier/,/^fi$/p' "$REPO/.forgejo/module-ci.sh"; echo 'env > "$XENV_OUT"'; } > "$XW/x.sh"
+if (cd "$XW" && env 'X-TOKEN=fixture' 'A.B-TOKEN=fixture' XENV_OUT="$XW/env" bash "$XW/x.sh" release) > "$XW/err" 2>&1 && grep -q '^XENV_OUT=' "$XW/env" && ! grep -q -e '^X-TOKEN=' -e '^A\.B-TOKEN=' "$XW/env"; then
+    ok "release env: an environment entry whose name is no shell identifier (X-TOKEN=..., A.B-TOKEN=...) reaches no child of release mode, the other variables do"
+else
+    bad "release env: an environment entry whose name is no shell identifier (X-TOKEN=..., A.B-TOKEN=...) reaches no child of release mode, the other variables do: $(grep -c -e '^X-TOKEN=' -e '^A\.B-TOKEN=' "$XW/env" 2>/dev/null) in the child, $(tail -n 1 "$XW/err")"
+fi
+
 # release token: the token is a shell variable of module-ci.sh only; no child (curl, git, python3,
 # unzip) carries it in its environment, and the workflow's fetch of module-ci.sh runs without it.
 # Real: the statements from the RELEASE_TOKEN check through git_auth(), cut from module-ci.sh, and

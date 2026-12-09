@@ -39,6 +39,16 @@ set -euo pipefail
 # caller are kept)
 export GIT_HTTP_LOW_SPEED_LIMIT="${GIT_HTTP_LOW_SPEED_LIMIT:-1024}" GIT_HTTP_LOW_SPEED_TIME="${GIT_HTTP_LOW_SPEED_TIME:-60}"
 
+# bash hands environment entries whose names are no shell identifier (X-TOKEN=...) to every child
+# and cannot unset them: release mode starts once more with those entries removed (names only, never
+# values, in argv); MCI_ENV_CLEAN stops a second round
+if [ "${1:-}" = release ] && [ -z "${MCI_ENV_CLEAN:-}" ]; then
+    MCI_UNSET=()
+    while IFS= read -r -d '' e; do
+        [[ "${e%%=*}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || MCI_UNSET+=("--unset=${e%%=*}")
+    done < "/proc/$$/environ"
+    [ "${#MCI_UNSET[@]}" -eq 0 ] || exec env "${MCI_UNSET[@]}" MCI_ENV_CLEAN=1 "$BASH" "$0" "$@"
+fi
 MODE="${1:?mode}"; WORK="$(cd "${2:?workdir}" && pwd)"
 : "${SERVER_URL:?}" "${REPOSITORY:?}" "${BASE_SHA:?}"
 BUILD_UID=1000
