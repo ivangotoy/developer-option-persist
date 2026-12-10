@@ -922,7 +922,8 @@ cmd_snapshot() {
 }
 
 # --export - writes the current config (managed keys + tuning, already
-# validated by load_config) to EXPORT_DIR/dop-config-<date>.txt.
+# validated by load_config) to EXPORT_DIR/dop-config-<date>.txt (-2, -3 ... within
+# the same second).
 cmd_export() {
   load_config
   if ! mkdir -p "$EXPORT_DIR" 2>/dev/null || [ ! -d "$EXPORT_DIR" ]; then
@@ -932,7 +933,13 @@ cmd_export() {
     echo "rc=1"
     return 1
   fi
-  _ce_name="dop-config-$(date '+%Y%m%d-%H%M%S' 2>/dev/null).txt"
+  _ce_base="dop-config-$(date '+%Y%m%d-%H%M%S' 2>/dev/null)"
+  _ce_name="$_ce_base.txt"
+  _ce_i=1
+  while [ -e "$EXPORT_DIR/$_ce_name" ]; do
+    _ce_i=$((_ce_i + 1))
+    _ce_name="$_ce_base-$_ce_i.txt"
+  done
   _ce_tmp="$EXPORT_DIR/.$_ce_name.tmp"
   # Lines are counted like the other writers do: a short file is no export.
   _ce_ok=1
@@ -966,7 +973,7 @@ cmd_export() {
     echo "rc=1"
     _ce_rc=1
   fi
-  unset _ce_name _ce_tmp _ce_k _ce_v _ce_ok _ce_n
+  unset _ce_name _ce_base _ce_i _ce_tmp _ce_k _ce_v _ce_ok _ce_n
   return "$_ce_rc"
 }
 

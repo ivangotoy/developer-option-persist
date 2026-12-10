@@ -1742,6 +1742,23 @@ check "--snapshot: a key the module never wrote gets no original" eval '! grep -
 OUT=$(svc --restore)
 check "--restore after --snapshot: the snapshot values back, the unreadable key's old original" eval 'outhas rc=0 && test "$(sget global adb_enabled)" = 1 && test "$(sget global window_animation_scale)" = 0.75 && test ! -e "$FAKE/settings/global/stay_on_while_plugged_in"'
 
+# Two --export runs within the same second (date stubbed to one second):
+# two files with distinct names, the first not replaced, the second importable.
+newcase export-same-second
+mkdir -p "$C/bin"
+printf '#!/bin/sh\n[ "$1" = "+%%Y%%m%%d-%%H%%M%%S" ] && { echo 20261110-183000; exit 0; }\nexec %s "$@"\n' "$(command -v date)" >"$C/bin/date"
+chmod 755 "$C/bin/date"
+svc --config adb_enabled 1 >/dev/null
+_o1=$(PATH="$C/bin:$PATH" svc --export)
+svc --config adb_enabled 0 >/dev/null
+_o2=$(PATH="$C/bin:$PATH" svc --export)
+_f1=$(printf '%s\n' "$_o1" | sed -n 's/^file=//p')
+_f2=$(printf '%s\n' "$_o2" | sed -n 's/^file=//p')
+check "--export twice in one second: both rc=0, two distinct file names" eval 'printf "%s\n" "$_o1" | grep -qx rc=0 && printf "%s\n" "$_o2" | grep -qx rc=0 && test -n "$_f1" && test -n "$_f2" && test "$_f1" != "$_f2"'
+check "--export twice in one second: the first file kept, each with its own config" eval 'has "$DOP_EXPORT_DIR/$_f1" adb_enabled=1 && has "$DOP_EXPORT_DIR/$_f2" adb_enabled=0'
+OUT=$(svc --import "$_f2" --dry-run)
+check "--export twice in one second: the second file is listed and importable" eval 'svc --backups | grep -q "^BACKUP=$_f2|" && outhas rc=0 && outhas dry=1'
+
 # --apply starts a daemon when none runs (cmd_daemon_start), so cases above
 # leave daemons behind: each is stopped by --daemon-stop of its own case, all
 # at once, so none outlives the run.
