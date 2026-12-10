@@ -1595,6 +1595,77 @@ else
   skip "workflow dispatched-commit check (needs python3 and git)"
 fi
 
+# The daemon puts back a setting changed behind its back. Event engine: a
+# watcher line for settings_global.xml makes the global keys due (without one
+# the change stays until the full check); the stand-in inotifyd execs tail -f,
+# so the watcher pid the daemon stops is the tail itself.
+if [ "$(id -u)" = 0 ]; then
+  skip "event engine correction (runs as root: daemon_detach would move this run into other cgroups)"
+elif ! printf 'x\n' | sh -c 'read -t 1 _v 2>/dev/null && [ "$_v" = x ]' 2>/dev/null; then
+  skip "event engine correction (this sh has no read -t)"
+else
+  newcase events-correct
+  svc --config adb_enabled 1 >/dev/null
+  mkdir -p "$C/sys" "$C/prop"
+  : >"$C/ev"
+  printf '#!/bin/sh\nexec tail -f "%s"\n' "$C/ev" >"$C/inotifyd"
+  sh -c '_i=$1 _s=$2 _p=$3; set -- --status; . "$0" >/dev/null; CMD_INOTIFYD="sh $_i"; SETTINGS_DIR=$_s; PROP_DIR=$_p; daemon_main' \
+    "$M/service.sh" "$C/inotifyd" "$C/sys" "$C/prop" >/dev/null 2>&1 &
+  _dp=$!
+  _bg=$_dp
+  _i=0
+  while ! grep -q '^MODE=events' "$DOP_DATA_DIR/run/state" 2>/dev/null && [ "$_i" -lt 50 ]; do
+    sleep 0.2
+    _i=$((_i + 1))
+  done
+  _wp=$(cat "$DOP_DATA_DIR/run/watcher.pid" 2>/dev/null)
+  _bg="$_dp $_wp"
+  check "event engine correction: daemon and watcher running" eval 'grep -q "^MODE=events" "$DOP_DATA_DIR/run/state" && test -n "$_wp"'
+  echo 0 >"$FAKE/settings/global/adb_enabled"
+  sleep 2
+  check "event engine correction: no watcher line - the change stays until the full check" test "$(sget global adb_enabled)" = 0
+  printf 'y\t%s\tsettings_global.xml\n' "$C/sys" >>"$C/ev"
+  _i=0
+  while [ "$(sget global adb_enabled)" != 1 ] && [ "$_i" -lt 50 ]; do
+    sleep 0.2
+    _i=$((_i + 1))
+  done
+  check "event engine correction: a settings_global.xml line - adb_enabled put back to 1" eval 'test "$(sget global adb_enabled)" = 1 && grep -q "adb_enabled: 0 -> 1" "$DOP_DATA_DIR/logs/service.log"'
+  svc --daemon-stop >/dev/null
+  _i=0
+  while ! gone $_dp $_wp && [ "$_i" -lt 25 ]; do
+    sleep 0.2
+    _i=$((_i + 1))
+  done
+  check "event engine correction: --daemon-stop leaves no daemon or watcher" gone $_dp $_wp
+  kill $_bg 2>/dev/null
+  wait "$_dp" 2>/dev/null
+  _bg=""
+fi
+
+# Poll engine: one real tick of loop_poll (the full check not due) compares
+# the files' mtimes; a new mtime of settings_global.xml makes the global keys
+# due, the same mtime does not. The change comes during the tick's sleep.
+newcase poll-correct
+svc --config adb_enabled 1 >/dev/null
+: >"$C/global.xml"
+for _t in 1 0; do
+  touch -t 200001010000 "$C/global.xml"
+  OUT=$(sh -c '_tc_xml=$1 _tc_new=$2; set -- --status; . "$0" >/dev/null
+load_config
+[ -n "$CMD_STAT" ] || echo "no-stat"
+SETTINGS_GLOBAL_XML=$_tc_xml
+sleep() { echo 0 >"$FAKE/settings/global/adb_enabled"; [ "$_tc_new" = 0 ] || touch "$_tc_xml"; }
+POLL=0 RESELECT=1 WAKE=0 DG=0 DS=0 DP=0 DA=0 DUE_G=0 DUE_S=0 DUE_P=0 DUE_A=0 NEXT_FULL=2000000000
+loop_poll
+echo "adb=$(settings get global adb_enabled)"' "$M/service.sh" "$C/global.xml" "$_t" 2>&1)
+  if [ "$_t" = 1 ]; then
+    check "poll engine correction: settings_global.xml with a new mtime - adb_enabled put back to 1" eval '! outhas no-stat && outhas adb=1'
+  else
+    check "poll engine correction: settings_global.xml with the same mtime - not checked before the full check" eval '! outhas no-stat && outhas adb=0'
+  fi
+done
+
 # --apply starts a daemon when none runs (cmd_daemon_start), so cases above
 # leave daemons behind: each is stopped by --daemon-stop of its own case, all
 # at once, so none outlives the run.
