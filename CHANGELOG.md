@@ -27,6 +27,7 @@ All notable changes to Developer Options Persist are documented here.
 - The log view takes a line's level (and its colour and filter) from the tag the line starts with, not from the same text inside a value the line shows.
 - The WebUI status reads each setting directly instead of from the list of all settings, so a value over several lines can no longer show a missing setting as present and matching, or a value as matching its first line while the daemon cannot read it.
 - Two exports within the same second no longer share a file name: the second is saved as `dop-config-<date>-2.txt` instead of replacing the first.
+- Two exports started at the same moment are both saved, each under its own name. Before, one of them failed with "Export failed" and could still write its lines into the file the other one saved.
 - Releases (fork build) no longer merge upstream changes by themselves: a release stops with "upstream has new commits: merge and review them in main first" until upstream's newest commits are merged into `main` by hand.
 
 ---

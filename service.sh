@@ -923,13 +923,19 @@ cmd_snapshot() {
 
 # --export - writes the current config (managed keys + tuning, already
 # validated by load_config) to EXPORT_DIR/dop-config-<date>.txt (-2, -3 ... within
-# the same second).
+# the same second; the export lock keeps two exports at once off one name).
 cmd_export() {
   load_config
   if ! mkdir -p "$EXPORT_DIR" 2>/dev/null || [ ! -d "$EXPORT_DIR" ]; then
     log_error "Export: cannot create $EXPORT_DIR"
     echo "error=no-dir"
     echo "dir=$EXPORT_DIR"
+    echo "rc=1"
+    return 1
+  fi
+  if ! lock_acquire "$LOCK_DIR/export" 5; then
+    log_error "Export: another export is still running - not saved"
+    echo "error=write"
     echo "rc=1"
     return 1
   fi
@@ -973,6 +979,7 @@ cmd_export() {
     echo "rc=1"
     _ce_rc=1
   fi
+  lock_release "$LOCK_DIR/export"
   unset _ce_name _ce_base _ce_i _ce_tmp _ce_k _ce_v _ce_ok _ce_n
   return "$_ce_rc"
 }

@@ -1759,6 +1759,26 @@ check "--export twice in one second: the first file kept, each with its own conf
 OUT=$(svc --import "$_f2" --dry-run)
 check "--export twice in one second: the second file is listed and importable" eval 'svc --backups | grep -q "^BACKUP=$_f2|" && outhas rc=0 && outhas dry=1'
 
+# Two --export runs at the same moment (date stubbed to one second; the
+# first "created" time stamp waits a second, so both have chosen a name
+# before either file is in place): both saved under their own name, whole.
+newcase export-concurrent
+mkdir -p "$C/bin"
+printf '#!/bin/sh\ncase "$1" in\n"+%%Y%%m%%d-%%H%%M%%S") echo 20261110-183000; exit 0 ;;\n"+%%Y-%%m-%%d %%H:%%M:%%S") [ -e "%s/ts1" ] || { : >"%s/ts1"; sleep 1; } ;;\nesac\nexec %s "$@"\n' \
+  "$C" "$C" "$(command -v date)" >"$C/bin/date"
+chmod 755 "$C/bin/date"
+svc --config adb_enabled 1 >/dev/null
+PATH="$C/bin:$PATH" svc --export >"$C/o1" &
+_p1=$!
+PATH="$C/bin:$PATH" svc --export >"$C/o2" &
+_p2=$!
+wait "$_p1" "$_p2"
+_f1=$(sed -n 's/^file=//p' "$C/o1")
+_f2=$(sed -n 's/^file=//p' "$C/o2")
+check "--export twice at once: both rc=0, two distinct file names" eval 'grep -qx rc=0 "$C/o1" && grep -qx rc=0 "$C/o2" && test -n "$_f1" && test -n "$_f2" && test "$_f1" != "$_f2"'
+check "--export twice at once: both files whole" eval 'has "$DOP_EXPORT_DIR/$_f1" engine=auto && has "$DOP_EXPORT_DIR/$_f2" engine=auto && test "$(wc -l <"$DOP_EXPORT_DIR/$_f1")" = "$(wc -l <"$DOP_EXPORT_DIR/$_f2")"'
+check "--export twice at once: no export lock or temp file left" eval 'test ! -e "$DOP_DATA_DIR/run/locks/export" && test -z "$(ls -A "$DOP_EXPORT_DIR" | grep "^\.")"'
+
 # --apply starts a daemon when none runs (cmd_daemon_start), so cases above
 # leave daemons behind: each is stopped by --daemon-stop of its own case, all
 # at once, so none outlives the run.
