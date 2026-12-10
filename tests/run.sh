@@ -1631,6 +1631,17 @@ else
     _i=$((_i + 1))
   done
   check "event engine correction: a settings_global.xml line - adb_enabled put back to 1" eval 'test "$(sget global adb_enabled)" = 1 && grep -q "adb_enabled: 0 -> 1" "$DOP_DATA_DIR/logs/service.log"'
+  # A config line: the config file edited directly (--config would apply the
+  # value itself), then a watcher line for it makes the daemon reload and apply.
+  sed 's/^adb_enabled=1$/adb_enabled=0/' "$DOP_DATA_DIR/config" >"$C/config.new"
+  mv -f "$C/config.new" "$DOP_DATA_DIR/config"
+  printf 'w\t%s\tconfig\n' "$DOP_DATA_DIR" >>"$C/ev"
+  _i=0
+  while [ "$(sget global adb_enabled)" != 0 ] && [ "$_i" -lt 50 ]; do
+    sleep 0.2
+    _i=$((_i + 1))
+  done
+  check "event engine correction: a config line - the new adb_enabled=0 applied" eval 'has "$DOP_DATA_DIR/config" adb_enabled=0 && test "$(sget global adb_enabled)" = 0'
   svc --daemon-stop >/dev/null
   _i=0
   while ! gone $_dp $_wp && [ "$_i" -lt 25 ]; do
