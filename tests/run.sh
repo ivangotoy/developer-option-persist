@@ -1712,6 +1712,25 @@ par_state >"$W/parity-uninstall"
 check "--restore and uninstall.sh: the same device state" cmp -s "$W/parity-restore" "$W/parity-uninstall"
 check "--restore and uninstall.sh: values back, Developer Options visible, new keys removed, the old mock app" eval 'has "$W/parity-restore" settings/global/adb_enabled=0 && has "$W/parity-restore" settings/global/development_settings_enabled=1 && has "$W/parity-restore" settings/system/example_mode=abc && has "$W/parity-restore" props/persist.example.list=a,b && has "$W/parity-restore" props/persist.security.adbinstall= && has "$W/parity-restore" appops/com.example.old= && ! grep -q -e "^settings/global/example_absent=" -e "^settings/global/window_animation_scale=" -e "^settings/global/stay_on_while_plugged_in=" -e "^appops/com.example.new=" "$W/parity-restore"'
 
+# --snapshot (New Snapshot) takes the live value of each key the module has
+# written as its new original, so Restore Original puts today's values back.
+# A key the module never wrote gets no original; an unreadable value keeps
+# the old one.
+newcase snapshot
+svc --config adb_enabled 1 >/dev/null
+svc --config development_settings_enabled 1 >/dev/null
+svc --config window_animation_scale 0.5 >/dev/null
+svc --config stay_on_while_plugged_in 1 >/dev/null
+echo 0.75 >"$FAKE/settings/global/window_animation_scale"
+echo abc >"$FAKE/settings/global/stay_on_while_plugged_in"
+OUT=$(svc --snapshot)
+check "--snapshot: rc=0 snapped=2 unreadable=1 failed=0" eval 'outhas rc=0 && outhas snapped=2 && outhas unreadable=1 && outhas failed=0'
+check "--snapshot: the live values are the new originals" eval 'has "$DOP_DATA_DIR/original" adb_enabled=1 && has "$DOP_DATA_DIR/original" window_animation_scale=0.75'
+check "--snapshot: an unreadable value keeps its old original" has "$DOP_DATA_DIR/original" stay_on_while_plugged_in=null
+check "--snapshot: a key the module never wrote gets no original" eval '! grep -q "^development_settings_enabled=" "$DOP_DATA_DIR/original"'
+OUT=$(svc --restore)
+check "--restore after --snapshot: the snapshot values back, the unreadable key's old original" eval 'outhas rc=0 && test "$(sget global adb_enabled)" = 1 && test "$(sget global window_animation_scale)" = 0.75 && test ! -e "$FAKE/settings/global/stay_on_while_plugged_in"'
+
 # --apply starts a daemon when none runs (cmd_daemon_start), so cases above
 # leave daemons behind: each is stopped by --daemon-stop of its own case, all
 # at once, so none outlives the run.
