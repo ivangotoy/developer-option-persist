@@ -1666,6 +1666,52 @@ echo "adb=$(settings get global adb_enabled)"' "$M/service.sh" "$C/global.xml" "
   fi
 done
 
+# Restore Original and uninstall.sh carry two copies of the same restore
+# rules (uninstall.sh runs without sh/common.sh). The same seed, once through
+# --restore and once through uninstall.sh, ends in the same fake device:
+# built-in keys (mock app, animation scale, stay-awake, a property) and custom
+# keys (system text, a property with a comma, an empty value, an absent key).
+par_seed() {
+  mkdir -p "$FAKE/settings/secure" "$FAKE/appops"
+  echo abc >"$FAKE/settings/system/example_mode"
+  echo "a,b" >"$FAKE/props/persist.example.list"
+  echo >"$FAKE/settings/system/example_empty"
+  : >"$FAKE/pkgs/com.example.old"
+  : >"$FAKE/pkgs/com.example.new"
+  : >"$FAKE/appops/com.example.old"
+  svc --config adb_enabled 1 >/dev/null
+  svc --config development_settings_enabled 0 >/dev/null
+  svc --config adbinstall 1 >/dev/null
+  svc --config window_animation_scale 0.5 >/dev/null
+  svc --config stay_on_while_plugged_in 1 >/dev/null
+  svc --config phantom_process_killer 0 >/dev/null
+  svc --config mock_location_app com.example.new >/dev/null
+  svc --custom-add system example_mode xyz >/dev/null
+  svc --custom-add prop persist.example.list c,d >/dev/null
+  svc --custom-add system example_empty 5 >/dev/null
+  svc --custom-add global example_absent 7 >/dev/null
+}
+par_state() {
+  (cd "$FAKE" && find settings props appops -type f | sort | while IFS= read -r _f; do
+    printf '%s=%s\n' "$_f" "$(cat "$_f")"
+  done) | grep -v '^props/sys\.boot_completed='
+}
+newcase parity-restore
+par_seed
+svc --restore >/dev/null
+par_state >"$W/parity-restore"
+newcase parity-uninstall
+par_seed
+sh "$M/uninstall.sh" >/dev/null 2>&1
+_i=0
+while [ -d "$DOP_DATA_DIR" ] && [ "$_i" -lt 50 ]; do
+  sleep 0.2
+  _i=$((_i + 1))
+done
+par_state >"$W/parity-uninstall"
+check "--restore and uninstall.sh: the same device state" cmp -s "$W/parity-restore" "$W/parity-uninstall"
+check "--restore and uninstall.sh: values back, Developer Options visible, new keys removed, the old mock app" eval 'has "$W/parity-restore" settings/global/adb_enabled=0 && has "$W/parity-restore" settings/global/development_settings_enabled=1 && has "$W/parity-restore" settings/system/example_mode=abc && has "$W/parity-restore" props/persist.example.list=a,b && has "$W/parity-restore" props/persist.security.adbinstall= && has "$W/parity-restore" appops/com.example.old= && ! grep -q -e "^settings/global/example_absent=" -e "^settings/global/window_animation_scale=" -e "^settings/global/stay_on_while_plugged_in=" -e "^appops/com.example.new=" "$W/parity-restore"'
+
 # --apply starts a daemon when none runs (cmd_daemon_start), so cases above
 # leave daemons behind: each is stopped by --daemon-stop of its own case, all
 # at once, so none outlives the run.
