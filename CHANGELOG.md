@@ -2,6 +2,26 @@
 
 All notable changes to Developer Options Persist are documented here.
 
+## v14
+
+**Module**
+- Import first shows what a backup would change, the value now and the new one, and applies nothing before you confirm. It then applies exactly that list: a backup changed in the meantime is not imported. The list is right also for a file that names a setting more than once or a custom list near its limit.
+- Wireless debugging: a Wi-Fi network whose name holds the address of an allowed network, or part of one, is no longer taken for an allowed network, and a network name can no longer change the address shown.
+- Pair: Developer Options are hidden again also when another apply was running when you came back, when no setting is managed, and when the pairing window ran out. A second Pair after a window that ran out puts back the Developer Options state from before the first one.
+- A setting value over several lines is shown on one line in the status and the log, so it can no longer pass for other status fields or log entries. The status reads each setting directly, so it never shows a match the daemon does not see.
+- Two exports in the same second are both kept (`dop-config-<date>-2.txt`), and a short export file (full storage) is no longer reported as saved.
+- With full storage, `module.prop` and the mock location app list keep their old file instead of a cut one. An app that did not answer during the mock app scan is scanned again on the next look instead of missing from the list until it is updated.
+- A new custom setting can no longer take over the snapshot of a removed one with the same id.
+- The service log stays near its 128 KB limit also while nothing needs correcting.
+- After an unclean reboot whose old PID file names the boot script itself, the daemon still starts.
+
+**WebUI**
+- The import list names each setting like its card and says on, off, hidden, visible or not managed.
+- The log view takes a line's level and colour from the tag the line starts with, not from the same text inside a value.
+- Help: the file layout lists the export lock and the "no answer yet" mark of the mock app scan.
+
+---
+
 ## v13
 
 **Module**

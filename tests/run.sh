@@ -768,7 +768,6 @@ check "pair, not managed, visible before: stays visible" test "$(sget global dev
 svc --config development_settings_enabled 0 >/dev/null
 svc --wifi-pair >/dev/null
 OUT=$(sh -c 'set -- --status; . "$0" >/dev/null
-LIVE_CACHE=0
 load_config
 T=1800 DG=0
 pair_cap
@@ -797,7 +796,6 @@ newcase wifi-daemon
 wifi up aa:bb:cc:00:11:22
 svc --config adb_wifi_enabled 1 >/dev/null
 OUT=$(sh -c 'set -- --status; . "$0" >/dev/null
-LIVE_CACHE=0 # as in the daemon
 load_config
 WIFI_UP_LAST=1
 WIFI_ARM=0
@@ -1000,9 +998,59 @@ else
   skip "workflow git low-speed check (no python3 yaml)"
 fi
 
+# the job builds the dispatched commit even when main has moved since: the steps whose run text
+# clones or calls `module-ci.sh build` run against a local bare repo whose main has a commit after
+# BASE_SHA. The fixture's .forgejo/module-ci.sh is a marker script that records which commit's copy
+# ran; the real pipeline is never reachable from here. Run blocks are read without PyYAML.
+wf_dispatched() {
+  _wf=$W/workflow
+  mkdir -p "$_wf/job" "$_wf/forge/owner" "$_wf/seed/.forgejo" || return 1
+  git init -q --bare "$_wf/forge/owner/repo.git" && git init -q "$_wf/seed" || return 1
+  for _c in dispatched later-on-main; do
+    printf '#!/bin/sh\necho "%s $*" >> "$MARKER_LOG"\n' "$_c" > "$_wf/seed/.forgejo/module-ci.sh"
+    (cd "$_wf/seed" && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm "$_c") || return 1
+    [ "$_c" = dispatched ] && _base=$(git -C "$_wf/seed" rev-parse HEAD)
+  done
+  git -C "$_wf/seed" push -q "$_wf/forge/owner/repo.git" HEAD:refs/heads/main || return 1
+  python3 -I - "$REPO/.forgejo/workflows/module-release.yml" > "$_wf/steps.sh" <<'PY'
+import re, sys
+steps, cur = [], None
+for l in open(sys.argv[1]).read().split("\n"):
+    if re.match(r"^      - name:", l):
+        cur = {"run": [], "in": False}; steps.append(cur); continue
+    if cur is None:
+        continue
+    if re.match(r"^        run: \|\s*$", l):
+        cur["in"] = True; continue
+    m = re.match(r"^        run: (.+)$", l)
+    if m:
+        cur["run"].append(m.group(1)); continue
+    if cur["in"]:
+        if l.startswith("          ") or not l.strip():
+            cur["run"].append(l[10:])
+        else:
+            cur["in"] = False
+for st in steps:
+    text = "\n".join(st["run"])
+    if "git clone" in text or "module-ci.sh build" in text:
+        print("(\n" + text + "\n)")
+PY
+  : > "$_wf/marker.log"
+  (cd "$_wf/job" && env SERVER_URL="file://$_wf/forge" REPOSITORY=owner/repo BASE_SHA="$_base" \
+    MARKER_LOG="$_wf/marker.log" sh "$_wf/steps.sh") > "$_wf/out.log" 2>&1 || { tail -n 2 "$_wf/out.log"; return 1; }
+  [ "$(git -C "$_wf/job/src" rev-parse HEAD)" = "$_base" ] && [ "$(cat "$_wf/marker.log")" = "dispatched build src" ] \
+    || { echo "     ran: $(tr '\n' ';' < "$_wf/marker.log")"; return 1; }
+}
+if command -v python3 >/dev/null 2>&1 && command -v git >/dev/null 2>&1; then
+  check "workflow: checkout and build use the dispatched commit after main moved" wf_dispatched
+else
+  skip "workflow dispatched-commit check (needs python3 and git)"
+fi
+
+# -- More cases --
 # A short write that printf does not report (lossy, above) must not replace
 # module.prop, an export or the mock app cache.
-newcase lossy-fork
+newcase lossy-more
 cp "$M/module.prop" "$C/module.prop.before"
 lossy 'update_module_prop "Settings unavailable"'
 check "silent short write: update_module_prop keeps module.prop" eval 'cmp -s "$C/module.prop.before" "$M/module.prop" && test -z "$(find "$M" -name "module.prop.tmp.*")"'
@@ -1185,7 +1233,6 @@ done
 echo 0 >"$FAKE/settings/global/development_settings_enabled"
 svc --wifi-pair >/dev/null
 OUT=$(sh -c 'set -- --status; . "$0" >/dev/null
-LIVE_CACHE=0
 load_config
 echo "1 0" >"$PAIR_FILE"
 DG=0
@@ -1216,7 +1263,6 @@ kill "$_holder" 2>/dev/null
 wait "$_holder" 2>/dev/null
 rm -rf "$DOP_DATA_DIR/run/locks/apply" "$FAKE/am-fail"
 OUT=$(sh -c 'set -- --status; . "$0" >/dev/null
-LIVE_CACHE=0
 load_config
 [ -f "$PAIR_FILE" ] && echo "1 0" >"$PAIR_FILE"
 DG=0
@@ -1237,7 +1283,6 @@ svc --wifi-pair >/dev/null
 echo "1 0" >"$DOP_DATA_DIR/run/wifi-pair"
 pair_secure() {
   sh -c 'set -- --status; . "$0" >/dev/null
-LIVE_CACHE=0
 load_config
 check_keys "$KEYS_SECURE"
 DG=0
@@ -1544,55 +1589,6 @@ else
   check "--daemon-stop: daemon=stopped rc=0, the daemon gone" eval 'outhas daemon=stopped && outhas rc=0 && gone $_dp'
   [ -n "$_dp" ] && kill "$_dp" 2>/dev/null
   _bg=""
-fi
-
-# the job builds the dispatched commit even when main has moved since: the steps whose run text
-# clones or calls `module-ci.sh build` run against a local bare repo whose main has a commit after
-# BASE_SHA. The fixture's .forgejo/module-ci.sh is a marker script that records which commit's copy
-# ran; the real pipeline is never reachable from here. Run blocks are read without PyYAML.
-wf_dispatched() {
-  _wf=$W/workflow
-  mkdir -p "$_wf/job" "$_wf/forge/owner" "$_wf/seed/.forgejo" || return 1
-  git init -q --bare "$_wf/forge/owner/repo.git" && git init -q "$_wf/seed" || return 1
-  for _c in dispatched later-on-main; do
-    printf '#!/bin/sh\necho "%s $*" >> "$MARKER_LOG"\n' "$_c" > "$_wf/seed/.forgejo/module-ci.sh"
-    (cd "$_wf/seed" && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm "$_c") || return 1
-    [ "$_c" = dispatched ] && _base=$(git -C "$_wf/seed" rev-parse HEAD)
-  done
-  git -C "$_wf/seed" push -q "$_wf/forge/owner/repo.git" HEAD:refs/heads/main || return 1
-  python3 -I - "$REPO/.forgejo/workflows/module-release.yml" > "$_wf/steps.sh" <<'PY'
-import re, sys
-steps, cur = [], None
-for l in open(sys.argv[1]).read().split("\n"):
-    if re.match(r"^      - name:", l):
-        cur = {"run": [], "in": False}; steps.append(cur); continue
-    if cur is None:
-        continue
-    if re.match(r"^        run: \|\s*$", l):
-        cur["in"] = True; continue
-    m = re.match(r"^        run: (.+)$", l)
-    if m:
-        cur["run"].append(m.group(1)); continue
-    if cur["in"]:
-        if l.startswith("          ") or not l.strip():
-            cur["run"].append(l[10:])
-        else:
-            cur["in"] = False
-for st in steps:
-    text = "\n".join(st["run"])
-    if "git clone" in text or "module-ci.sh build" in text:
-        print("(\n" + text + "\n)")
-PY
-  : > "$_wf/marker.log"
-  (cd "$_wf/job" && env SERVER_URL="file://$_wf/forge" REPOSITORY=owner/repo BASE_SHA="$_base" \
-    MARKER_LOG="$_wf/marker.log" sh "$_wf/steps.sh") > "$_wf/out.log" 2>&1 || { tail -n 2 "$_wf/out.log"; return 1; }
-  [ "$(git -C "$_wf/job/src" rev-parse HEAD)" = "$_base" ] && [ "$(cat "$_wf/marker.log")" = "dispatched build src" ] \
-    || { echo "     ran: $(tr '\n' ';' < "$_wf/marker.log")"; return 1; }
-}
-if command -v python3 >/dev/null 2>&1 && command -v git >/dev/null 2>&1; then
-  check "workflow: checkout and build use the dispatched commit after main moved" wf_dispatched
-else
-  skip "workflow dispatched-commit check (needs python3 and git)"
 fi
 
 # The daemon puts back a setting changed behind its back. Event engine: a
