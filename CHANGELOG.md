@@ -72,19 +72,11 @@ All notable changes to Developer Options Persist are documented here.
 - Help: wireless debugging, the USB-C laptop case, and a file layout that lists the uninstall log and which runtime files a reboot clears.
 
 **Fork fixes**
+- The v14 fixes for Pair done while another apply is running, a second Pair or a pairing window that ran out, the unclean reboot, short writes with full storage and a reused custom id were fork fixes first.
 - Wireless debugging: a Wi-Fi network whose name holds the address of an allowed network, or a short part of one, is no longer taken for an allowed network (the module turned wireless debugging on there). The address shown is the one in Android's network details; a network whose name holds an address shows none.
 - Wireless debugging: Android's network details are read the same in any field order. A network whose name holds a network address label (BSSID) is taken for a network that is not allowed, wherever the name stands in the details and also when they have no BSSID of their own or a hidden one.
-- `--wifi-pair-done` answers busy, and keeps the pairing window, while another apply is running, instead of answering done with Developer Options still shown.
 - Pair without the Wireless debugging screen while another apply is running keeps the pairing window, so the daemon hides Developer Options when it ends.
-- A second Pair after a pairing window that ran out without being closed puts back the Developer Options state from before the first Pair, or the one set by hand since.
-- A pairing window that ran out is closed also when no setting is managed: Developer Options get their earlier state back, and the daemon no longer wakes every second for it.
 - The timed-check engine (`engine=poll`) no longer reloads the config on every check while a pairing window is open.
-- A pairing window that ran out while Developer Options are managed hidden is closed only by the check that hides them again: a check of other settings first (or changing one of them) no longer drops the window and leaves Developer Options shown.
-- After an unclean reboot whose daemon PID file names the boot script's own process, the boot no longer takes that for a running daemon and starts the daemon.
-- A short write of `module.prop` (full storage) no longer replaces the module's `module.prop`.
-- Export Config no longer reports a short export file as saved; it answers that the export failed and leaves no file.
-- A short write of the mock location app scan (full storage) no longer replaces the scan results, so no app goes missing from the picker.
-- A new custom setting no longer takes over the snapshot of a removed one with the same id when that snapshot cannot be cleared; nothing is added and the add fails.
 - Export Config names the folder it could not create.
 
 ---
