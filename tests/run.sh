@@ -953,6 +953,21 @@ if command -v bash >/dev/null 2>&1 && command -v zip >/dev/null 2>&1; then
   build_user 0
   _brc=$?
   check "release build: tests/run.sh passes, then the zip is packed" eval 'test "$_brc" = 0 && test -s "$W/build-0/.ci-out/module.zip" && test "$(cat "$W/build-0/tests/ran" 2>/dev/null)" = before-zip'
+  # The module's locks are directories: the suite needs a mkdir that fails for a directory another
+  # process made at the same moment (the CI image's default mkdir, uutils, can answer success to
+  # both). The stub tests/run.sh makes one directory from two processes at once, 100 times.
+  cat >"$W/build-0/tests/run.sh" <<'RS'
+#!/bin/sh
+mkdir race || exit 2
+i=0
+while [ "$i" -lt 100 ]; do
+  (mkdir "race/$i" 2>/dev/null && echo a >>"race/$i.n") & (mkdir "race/$i" 2>/dev/null && echo b >>"race/$i.n") &
+  wait
+  [ "$(wc -l <"race/$i.n")" = 1 ] || { echo "both made race/$i"; exit 1; }
+  i=$((i + 1))
+done
+RS
+  check "release build: the suite runs with a mkdir that refuses a directory made at the same moment" eval '(cd "$W/build-0" && rm -f .ci-out/module.zip && SERVER_URL=https://forge.invalid REPOSITORY=example/developer-option-persist BASE_SHA=0 bash .forgejo/module-ci.sh build-user "$W/build-0") >"$W/build-race.out" 2>&1'
 else
   skip "release build runs tests/run.sh (needs bash and zip)"
 fi
