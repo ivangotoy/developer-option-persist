@@ -12,6 +12,10 @@ All notable changes to Developer Options Persist are documented here.
 - Releases (fork build): the build and its tests can no longer add environment variables or `PATH` entries for the release step that holds the forge token; a build that changes them fails and nothing is released.
 - Releases (fork build): a commit pushed to `main` while a release runs no longer leaves the release published with `update.json` still naming the previous version; the `update.json` commit is made again on top of the new `main`.
 
+### Fork fixes after v14-ci21
+
+- Restart Daemon, Apply Now with the daemon stopped and `service.sh --daemon-start` look for the new daemon every 0.2 seconds instead of waiting a whole second first, so they answer sooner.
+
 ---
 
 ## v14

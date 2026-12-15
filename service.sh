@@ -1482,8 +1482,8 @@ cmd_daemon_start() {
   # shellcheck disable=SC2086
   spawn_detached $DAEMON_SH "$MODDIR/service.sh" --daemon
   _i=0
-  while [ "$_i" -lt 10 ]; do
-    sleep 1
+  while [ "$_i" -lt 50 ]; do
+    sleep 0.2
     if daemon_is_running; then
       echo "daemon=started"
       echo "rc=0"

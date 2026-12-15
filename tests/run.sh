@@ -1071,6 +1071,29 @@ svc --custom-add system example_long 5 >/dev/null
 OUT=$(svc --restore)
 check "--restore custom: a 100-character original back, as uninstall puts it" eval 'outhas rc=0 && outhas restored=1 && test "$(sget system example_long)" = "$_long"'
 
+# --daemon-start looks for the new daemon every 0.2 s, not after a whole second (fork fix:
+# cmd_daemon_start in service.sh). A sleep in front of PATH logs the waits of the
+# --daemon-start process only (its parent's command line), not the daemon's own.
+_sl=$(command -v sleep)
+if [ "$(id -u)" = 0 ]; then
+  skip "--daemon-start waits 0.2 s steps (runs as root: daemon_detach would move this run into other cgroups)"
+elif [ "${_sl#/}" = "$_sl" ]; then
+  skip "--daemon-start waits 0.2 s steps (sleep is no program here: $_sl)"
+else
+  newcase daemon-start-wait
+  mkdir -p "$C/bin"
+  printf '#!/bin/sh\ncase " $(tr "\\000" " " </proc/$PPID/cmdline 2>/dev/null)" in *" --daemon-start "*) echo "$1" >>"%s/sleeps" ;; esac\nexec %s "$@"\n' \
+    "$C" "$_sl" >"$C/bin/sleep"
+  chmod 755 "$C/bin/sleep"
+  OUT=$(PATH="$C/bin:$PATH" svc --daemon-start)
+  _dp=$(cat "$DOP_DATA_DIR/run/daemon.pid" 2>/dev/null)
+  _bg=$_dp
+  check "--daemon-start: started, every wait for the daemon 0.2 s" eval 'outhas daemon=started && outhas rc=0 && test -s "$C/sleeps" && ! grep -qvx 0.2 "$C/sleeps"'
+  svc --daemon-stop >/dev/null
+  [ -n "$_dp" ] && kill "$_dp" 2>/dev/null
+  _bg=""
+fi
+
 # -- More cases --
 # A short write that printf does not report (lossy, above) must not replace
 # module.prop, an export or the mock app cache.
