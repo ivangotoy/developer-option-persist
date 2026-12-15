@@ -117,6 +117,18 @@ if [ "$MODE" = build ]; then
     fi
     mkdir -p "$WORK/.ci-home"
     chown -R "$BUILD_UID:$BUILD_UID" "$WORK" "$OUT"
+    # The runner's file-command files (act creates them 0666) set the environment and PATH of every
+    # later step, the Release step with the token included: the build user cannot write them, and
+    # they must hold the same content once its processes are gone
+    FC_SAVE="$(mktemp -d)"
+    for v in GITHUB_ENV GITHUB_PATH; do
+        f="${!v:-}"
+        [ -n "$f" ] || continue
+        [ -f "$f" ] && [ ! -L "$f" ] || die "$v ($f) is not a regular file"
+        log "$v $(stat -c '%a %U' "$f"): locked for the build"
+        chmod go-w "$f"
+        cp "$f" "$FC_SAVE/$v"
+    done
     log "building $BASE_SHA as uid $BUILD_UID"
     # nothing the build user started outlives the build step: finished, failed or ended by a signal
     trap 'setpriv --reuid="$BUILD_UID" --regid="$BUILD_UID" --clear-groups kill -9 -1 2>/dev/null || true' EXIT
@@ -144,6 +156,13 @@ if [ "$MODE" = build ]; then
     ) || build_rc=$?
     # the build user's processes end before this root half touches its files again
     setpriv --reuid="$BUILD_UID" --regid="$BUILD_UID" --clear-groups kill -9 -1 2>/dev/null || true
+    # a changed file fails this step, so no later step runs with what the build wrote there
+    for v in GITHUB_ENV GITHUB_PATH; do
+        [ -e "$FC_SAVE/$v" ] || continue
+        f="${!v}"
+        [ -f "$f" ] && [ ! -L "$f" ] && cmp -s "$FC_SAVE/$v" "$f" || die "the build changed $v: nothing is released"
+    done
+    rm -rf "$FC_SAVE"
     [ "${build_rc:-0}" = 0 ] || die "build failed"
     # .ci-out belongs to the build user: no link in it is followed as root
     [ -d "$OUT" ] && [ ! -L "$OUT" ] || die "$OUT is not a directory"

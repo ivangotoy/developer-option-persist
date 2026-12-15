@@ -7,6 +7,10 @@ All notable changes to Developer Options Persist are documented here.
 **Fork fixes**
 - Restore Original puts back the saved value of a custom setting of any length, as uninstall does. Before, a value longer than 92 characters was left as it was ("held a value the module does not write back").
 
+### Fork fixes after v14-ci20
+
+- Releases (fork build): the build and its tests can no longer add environment variables or `PATH` entries for the release step that holds the forge token; a build that changes them fails and nothing is released.
+
 ---
 
 ## v14

@@ -649,6 +649,26 @@ check "build step, upstream-desc left as a link by build(): fails without readin
 build_case build-out-link 'mkdir "$X/out"; : > "$X/out/module.zip"; rm -rf "$OUT"; ln -s "$X/out" "$OUT"'
 check "build step, .ci-out replaced by a link: fails without writing through it" bash -c '[ "$1" != 0 ] && [ ! -e "$2/x/out/desc" ]' _ "$RC" "$G"
 
+# The runner's file-command files GITHUB_ENV and GITHUB_PATH (created 0666) feed the environment and
+# PATH of the token-holding Release step: a line build() appends there must fail the build step. Here
+# the build user owns them (the setpriv stub runs build() as the current user), so this proves the
+# check; that uid 1000 cannot write them once locked is shown in the CI image. fc_case NAME BUILD_BODY:
+# build_case with both files (mode 666) under $W/NAME/act, BUILD_BODY sees them as $FE and $FP.
+fc_case() {
+  mkdir -p "$W/$1/act"
+  printf 'EXAMPLE_PREV=1\n' > "$W/$1/act/envs.txt"
+  : > "$W/$1/act/pathcmd.txt"
+  chmod 666 "$W/$1/act/envs.txt" "$W/$1/act/pathcmd.txt"
+  GITHUB_ENV="$W/$1/act/envs.txt" GITHUB_PATH="$W/$1/act/pathcmd.txt" \
+    build_case "$1" "FE=$W/$1/act/envs.txt FP=$W/$1/act/pathcmd.txt; $2"
+}
+fc_case build-fc-env 'echo BASH_ENV=/nonexistent/example >> "$FE"; : > "$OUT/module.zip"'
+check "build step, build() appends to GITHUB_ENV: fails and says so" bash -c '[ "$1" != 0 ] && grep -q "the build changed GITHUB_ENV" "$2/out"' _ "$RC" "$G"
+fc_case build-fc-path 'echo /nonexistent/example-bin >> "$FP"; : > "$OUT/module.zip"'
+check "build step, build() appends to GITHUB_PATH: fails and says so" bash -c '[ "$1" != 0 ] && grep -q "the build changed GITHUB_PATH" "$2/out"' _ "$RC" "$G"
+fc_case build-fc-clean ': > "$OUT/module.zip"'
+check "build step, GITHUB_ENV and GITHUB_PATH left alone: built, both no longer writable by others" bash -c '[ "$1" = 0 ] && [ "$(stat -c %a "$2/act/envs.txt" "$2/act/pathcmd.txt" | tr "\n" " ")" = "644 644 " ] && [ "$(cat "$2/act/envs.txt")" = EXAMPLE_PREV=1 ]' _ "$RC" "$G"
+
 # the build step ended by TERM (job cancel or timeout) while the build runs: the build user's
 # processes are still killed
 G="$W/build-term"
