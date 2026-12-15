@@ -46,19 +46,9 @@ All notable changes to Developer Options Persist are documented here.
 - Help: the 10-second delay, the locked phone, and that this mode also ends adb over the network when wireless debugging is off.
 
 **Fork fixes**
-- The service log is kept near its 128 KB limit also while nothing needs correcting: the periodic full check trims it. Before, it was trimmed only at boot and after a correction.
-- Mock location app picker: an app whose package details did not answer during a scan (package service busy or restarting) is no longer left out until it is updated; the next look at the picker scans it again.
-- Import lists what a backup would change (the value now and the new one) and applies nothing before you confirm that list. A backup that another app placed or edited in `/sdcard/dop` now shows its changes first. The list comes from `service.sh --import <file> --dry-run`, which checks the file like the import and writes nothing.
-- Import applies only what its list showed: a backup changed in `/sdcard/dop` while the list is open is not imported ("The file changed after the list - nothing imported"). The dry run answers `sum=<sha256>` of the lines it read, and `service.sh --import <file> <sum>` refuses with `error=changed` when they differ.
-- The import list names each setting like its card and says on, off, hidden, visible or not managed instead of the stored 1, 0 or skip.
-- A setting value over several lines is shown on one line in the WebUI status and the custom setting preview: its lines can no longer pass for other status fields (another card's name or type, which the import list also uses).
-- The WebUI status of a setting that exists no longer shows a value that another setting's value over several lines carries under the same name: a name listed twice is read directly.
-- The import list shows what the import does also on a custom list near its limit of 32 and for a file that names one custom setting more than once: new settings past the limit are counted as skipped, a repeat counts as the setting the line before added.
+- The v14 fixes for the service log limit, the mock app scan that got no answer, the import list (what a backup would change, applied only while the backup is unchanged, right for a file that names a setting more than once or a custom list near its limit, with the card names), a setting value over several lines in the status and the log, the status that reads each setting directly, the log view level and two exports in the same second were fork fixes first.
+- A setting value over several lines is shown on one line also in the custom setting preview: its lines can no longer pass for other fields of its answer.
 - The import list shows a custom setting's value `-` or `skip` as it is, not as "new" or "not managed".
-- A setting value over several lines is written to the log as one entry: its lines can no longer show up in the log as entries of their own, such as a false error.
-- The log view takes a line's level (and its colour and filter) from the tag the line starts with, not from the same text inside a value the line shows.
-- The WebUI status reads each setting directly instead of from the list of all settings, so a value over several lines can no longer show a missing setting as present and matching, or a value as matching its first line while the daemon cannot read it.
-- Two exports within the same second no longer share a file name: the second is saved as `dop-config-<date>-2.txt` instead of replacing the first.
 - Two exports started at the same moment are both saved, each under its own name. Before, one of them failed with "Export failed" and could still write its lines into the file the other one saved.
 - Releases (fork build) no longer merge upstream changes by themselves: a release stops with "upstream has new commits: merge and review them in main first" until upstream's newest commits are merged into `main` by hand.
 
