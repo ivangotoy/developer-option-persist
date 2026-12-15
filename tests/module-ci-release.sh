@@ -765,8 +765,9 @@ else
     bad "release env: an environment entry whose name is no shell identifier (X-TOKEN=..., A.B-TOKEN=...) reaches no child of release mode, the other variables do: $(grep -c -e '^X-TOKEN=' -e '^A\.B-TOKEN=' "$XW/env" 2>/dev/null) in the child, $(tail -n 1 "$XW/err")"
 fi
 
-# release token: the token is a shell variable of module-ci.sh only; no child (curl, git, python3,
-# unzip) carries it in its environment, and the workflow's fetch of module-ci.sh runs without it.
+# release token: RELEASE_TOKEN is a shell variable of module-ci.sh only; no child (curl, git, python3,
+# unzip) has it in its environment (the git that git_auth() runs gets the value as a GIT_CONFIG_*
+# entry only), and the workflow's fetch of module-ci.sh runs without it.
 # Real: the statements from the RELEASE_TOKEN check through git_auth(), cut from module-ci.sh, and
 # the Release step's run block, cut from the workflow; stubbed: curl, git and bash, which record
 # whether RELEASE_TOKEN is in their environment.
