@@ -822,7 +822,8 @@ check "release: prop_get of a key on 40000 lines under pipefail: the first value
 # section the body stays as it was (the last release is read from main's tip and the section from
 # the dispatched commit: here main's tip names 1.0-ci5 and has a section after it that the
 # dispatched commit, one behind, lacks); a section longer than 60000 characters JSON-escaped is cut
-# before the character that would pass it (here an e-acute, 6 characters escaped)
+# before the character that would pass it (an e-acute, 6 characters escaped, that ends at 60000
+# stays)
 NTD="$W/notes"
 rm -rf "$NTD"; mkdir -p "$NTD"; git init -q "$NTD"
 printf '%s\n' '{"version": "1.0-ci4", "versionCode": 5}' > "$NTD/u.json"
@@ -840,9 +841,10 @@ printf '%s\n' '' '### Fork fixes after 1.0-ci5' '' '* only in main' >> "$NTD/CL.
 (cd "$NTD" && git add -A && git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm c)
 nt_none=$(nt_run HEAD~1)
 nt_none_want=$(printf 'Built by module-release #1.\nversionCode 6')
-# "### Fork fixes after 1.0-ci5" (28) and a blank line (2 newlines, 4 escaped): 59965 x reach 59997
-nt_x=$(printf '%059965d' 0 | tr 0 x)
-printf '%s\n' '### Fork fixes after 1.0-ci5' '' "$nt_x$(printf '\303\251') and more" > "$NTD/CL.md"
+# "### Fork fixes after 1.0-ci5" (28), a blank line (2 newlines, 4 escaped), 59962 x and the e-acute
+# (6 escaped) reach 60000 exactly: kept; the space after it passes 60000 and is cut
+nt_x=$(printf '%059962d' 0 | tr 0 x)$(printf '\303\251')
+printf '%s\n' '### Fork fixes after 1.0-ci5' '' "$nt_x and more" > "$NTD/CL.md"
 (cd "$NTD" && git add -A && git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm c)
 nt_cut=$(nt_run)
 nt_cut_want=$(printf '%s\n' 'Built by module-release #1.' 'versionCode 6' '' '### Fork fixes after 1.0-ci5' '' "$nt_x")
