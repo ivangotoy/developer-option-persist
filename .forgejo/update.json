@@ -1,6 +1,6 @@
 {
-  "version": "v14-ci20",
-  "versionCode": 29,
-  "zipUrl": "https://git.digtvbg.com/ivangotoy/developer-option-persist/releases/download/v14-ci20/developer-option-persist-v14-ci20.zip",
-  "changelog": "https://git.digtvbg.com/ivangotoy/developer-option-persist/raw/commit/e7dac4ad6e7f004f8904f95c7e570dc56aaaa9ff/CHANGELOG.md"
+  "version": "v14-ci21",
+  "versionCode": 30,
+  "zipUrl": "https://git.digtvbg.com/ivangotoy/developer-option-persist/releases/download/v14-ci21/developer-option-persist-v14-ci21.zip",
+  "changelog": "https://git.digtvbg.com/ivangotoy/developer-option-persist/raw/commit/ce48afb29d3cc28e455c2011d03e85c71d25b27e/CHANGELOG.md"
 }
