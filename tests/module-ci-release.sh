@@ -681,6 +681,17 @@ fc_case build-fc-path 'echo /nonexistent/example-bin >> "$FP"; : > "$OUT/module.
 check "build step, build() appends to GITHUB_PATH: fails and says so" bash -c '[ "$1" != 0 ] && grep -q "the build changed GITHUB_PATH" "$2/out"' _ "$RC" "$G"
 fc_case build-fc-clean ': > "$OUT/module.zip"'
 check "build step, GITHUB_ENV and GITHUB_PATH left alone: built, both no longer writable by others" bash -c '[ "$1" = 0 ] && [ "$(stat -c %a "$2/act/envs.txt" "$2/act/pathcmd.txt" | tr "\n" " ")" = "644 644 " ] && [ "$(cat "$2/act/envs.txt")" = EXAMPLE_PREV=1 ]' _ "$RC" "$G"
+# a link with the same content is a change too: the Release step would read whatever it points at then
+fc_case build-fc-link 'cp "$FE" "$X/envs-copy"; rm -f "$FE"; ln -s "$X/envs-copy" "$FE"; : > "$OUT/module.zip"'
+check "build step, build() replaces GITHUB_ENV with a link to the same content: fails and says so" bash -c '[ "$1" != 0 ] && grep -q "the build changed GITHUB_ENV" "$2/out"' _ "$RC" "$G"
+# GITHUB_ENV already a link before the build: refused before build() runs, the file it points at
+# keeps its mode
+mkdir -p "$W/build-fc-prelink/act"
+printf 'EXAMPLE_PREV=1\n' > "$W/build-fc-prelink/act/real.txt"
+chmod 666 "$W/build-fc-prelink/act/real.txt"
+ln -s real.txt "$W/build-fc-prelink/act/envs.txt"
+GITHUB_ENV="$W/build-fc-prelink/act/envs.txt" build_case build-fc-prelink ': > "$OUT/build-ran"; : > "$OUT/module.zip"'
+check "build step, GITHUB_ENV is a link: refused before build() runs, the file it points at left 666" bash -c '[ "$1" != 0 ] && grep -q "GITHUB_ENV (.*) is not a regular file" "$2/out" && [ ! -e "$2/src/.ci-out/build-ran" ] && [ "$(stat -c %a "$2/act/real.txt")" = 666 ]' _ "$RC" "$G"
 
 # the build step ended by TERM (job cancel or timeout) while the build runs: the build user's
 # processes are still killed
