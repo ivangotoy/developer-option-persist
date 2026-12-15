@@ -332,6 +332,7 @@ check "release: the update.json commit changes .forgejo/update.json only" [ "$("
 check "release: update.json commit message" [ "$("$REAL_GIT" --git-dir "$S/origin.git" log -1 --format=%s main 2>/dev/null)" = "update.json: $TAG (versionCode $VC)" ]
 check "release: update.json versionCode" [ "$(origin_show .forgejo/update.json | json_get versionCode)" = "$VC" ]
 check "release: update.json zipUrl" [ "$(origin_show .forgejo/update.json | json_get zipUrl)" = "$SERVER_URL/$REPOSITORY/releases/download/$TAG/$ZIP_NAME" ]
+check "release: update.json changelog is CHANGELOG.md of the dispatched commit" [ "$(origin_show .forgejo/update.json | json_get changelog)" = "$SERVER_URL/$REPOSITORY/raw/commit/$BASE/CHANGELOG.md" ]
 check "release: published asset carries version" bash -c '[ "$(sed -n "s/^version=//p" <<<"$1")" = "$2" ]' _ "$(zip_prop "$S/asset.zip")" "$TAG"
 check "release: published asset carries versionCode" bash -c '[ "$(sed -n "s/^versionCode=//p" <<<"$1")" = "$2" ]' _ "$(zip_prop "$S/asset.zip")" "$VC"
 check "release: published asset carries the forge updateJson" bash -c '[ "$(sed -n "s/^updateJson=//p" <<<"$1")" = "$2" ]' _ "$(zip_prop "$S/asset.zip")" "$SERVER_URL/$REPOSITORY/raw/branch/main/.forgejo/update.json"
@@ -490,6 +491,7 @@ check "versionCode $VC already published by main: released as $((VC + 1))" relea
 check "versionCode $VC already published by main: says so" grep -qF "versionCode $VC is not above $VC (.forgejo/update.json in main $VC, highest release 0): releasing as $((VC + 1))" "$S/out"
 TIP_PUB=$VC scenario tip-moved "" "" ""
 check "main moved past the dispatched commit with versionCode $VC: released as $((VC + 1)) on top of it" on_top_of_tip "$((VC + 1))"
+check "main moved past the dispatched commit: update.json changelog still names the dispatched commit's CHANGELOG.md" [ "$(origin_show .forgejo/update.json | json_get changelog)" = "$SERVER_URL/$REPOSITORY/raw/commit/$BASE/CHANGELOG.md" ]
 seed_releases "$W/redispatch.json" 4:pub:$((VC - 2)) 5:pub:"$VC"
 PUB=$((VC - 1)) RELEASES="$W/redispatch.json" scenario redispatch "" "" ""
 check "a release with versionCode $VC published, its update.json commit lost: the next one is $((VC + 1))" released_as "$((VC + 1))"
