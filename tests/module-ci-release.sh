@@ -338,7 +338,7 @@ check "release: published asset carries the forge updateJson" bash -c '[ "$(sed 
 check "release: zip versionCode is module.prop's + 3 ($((BUILT_VC + 3)))" bash -c '[ "$(sed -n "s/^versionCode=//p" <<<"$1")" = "$2" ]' _ "$(zip_prop "$S/asset.zip")" "$((BUILT_VC + 3))"
 check "release: update.json versionCode is module.prop's + 3 ($((BUILT_VC + 3)))" [ "$(origin_show .forgejo/update.json | json_get versionCode)" = "$((BUILT_VC + 3))" ]
 check "release: its body carries the versionCode the next release reads" [ "$(release_list_vc < "$S/list.json" 2>/dev/null)" = "$VC" ]
-check "release: root module.prop untouched without SYNC_ROOT_PROP" bash -c '[ "$1" = "$2" ]' _ "$(origin_show module.prop)" "$(cat "$REPO/module.prop")"
+check "release: root module.prop untouched" bash -c '[ "$1" = "$2" ]' _ "$(origin_show module.prop)" "$(cat "$REPO/module.prop")"
 
 check "release: token in no curl or git argv" no_token_in_argv
 check "release: git clone and the one push (update.json) get the token from the environment" bash -c 'grep -qx clone "$1" && [ "$(grep -cx push "$1")" = 1 ]' _ "$S/log/git-env-auth"
@@ -458,19 +458,6 @@ check "draft reply lost: exits non-zero" [ "$RC" != 0 ]
 check "draft reply lost: one draft request, nothing deleted or published" bash -c '[ "$(grep -c "^POST $1/releases auth$" "$2")" = 1 ] && ! grep -q "^DELETE \|^PATCH " "$2"' _ "$A" "$S/calls"
 check "draft reply lost: tag logged for a check by hand" grep -qF "the draft request for $TAG failed or its reply was lost" "$S/out"
 check "draft reply lost: no unbound variable" not grep -q "unbound variable" "$S/out"
-
-# ---------- fork-owned module.prop kept at the released version ----------
-
-scenario sync "SYNC_ROOT_PROP=module.prop" "" ""
-check "SYNC_ROOT_PROP: exits 0" [ "$RC" = 0 ]
-check "SYNC_ROOT_PROP: root module.prop version" bash -c '[ "$(sed -n "s/^version=//p" <<<"$1")" = "$2" ]' _ "$(origin_show module.prop)" "$TAG"
-check "SYNC_ROOT_PROP: root module.prop versionCode" bash -c '[ "$(sed -n "s/^versionCode=//p" <<<"$1")" = "$2" ]' _ "$(origin_show module.prop)" "$VC"
-check "SYNC_ROOT_PROP: root module.prop updateJson" bash -c '[ "$(sed -n "s/^updateJson=//p" <<<"$1")" = "$2" ]' _ "$(origin_show module.prop)" "$SERVER_URL/$REPOSITORY/raw/branch/main/.forgejo/update.json"
-
-scenario sync-odd-version "SYNC_ROOT_PROP=module.prop" "v1.3&x|y (z)" ""
-check "SYNC_ROOT_PROP with & | spaces in the version: exits 0" [ "$RC" = 0 ]
-check "SYNC_ROOT_PROP with & | spaces in the version: written as text" bash -c '[ "$(sed -n "s/^version=//p" <<<"$1")" = "$2" ]' _ "$(origin_show module.prop)" "v1.3&x|y (z)-ci$RUN_NUMBER"
-check "SYNC_ROOT_PROP with & | spaces in the version: updateJson intact" bash -c '[ "$(sed -n "s/^updateJson=//p" <<<"$1")" = "$2" ]' _ "$(origin_show module.prop)" "$SERVER_URL/$REPOSITORY/raw/branch/main/.forgejo/update.json"
 
 # ---------- versionCode floor ----------
 

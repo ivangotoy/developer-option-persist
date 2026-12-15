@@ -24,14 +24,9 @@
 #                                   the highest one of a published release is raised to one
 #                                   above the higher of the two
 #   UPDATE_JSON_PATH                update.json path in main (default .forgejo/update.json)
-#   SYNC_ROOT_PROP                  fork-owned module.prop in main kept at the released version
 #   CHANGELOG_PATH                  changelog file in the tree ("" = none); its section headed
 #                                   "... after <last released version>" goes into the release body
 #   build()                         runs in the tree, leaves the module zip at "$OUT/module.zip"
-#   release_files()                 optional, release step: writes extra fork-only files for the
-#                                   update.json commit (in-app update feeds) and lists them in
-#                                   RELEASE_FILES; sees VERSION VC TAG ZIP_NAME ZIP_URL ZIP_SHA ZIP_SIZE
-#                                   BUILT_VERSION SRC_SHA BODY CHANGELOG_URL UPDATE_URL
 set -euo pipefail
 # git has no timeout of its own: a fetch/clone/push whose server stops sending fails after
 # 60 s below 1 KiB/s instead of holding the runner until the job timeout (values set by the
@@ -61,7 +56,6 @@ die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 # under pipefail on a key with many lines: status 141, no error line)
 prop_get() { sed -n "s/^$1=//p" "$2" | sed -n 1p | tr -d '\r'; }
 sha() { sha256sum "$1" | cut -d' ' -f1; }
-sedq() { printf '%s' "$1" | sed 's/[\\|&]/\\&/g'; }  # text for the replacement of a s|...|...| command
 jget() { python3 -I -c 'import json,sys;d=json.load(sys.stdin)
 for k in sys.argv[1].split("."): d=d[int(k)] if k.isdigit() else d[k]
 print(d)' "$1"; }
@@ -84,7 +78,7 @@ print(vc)'
 pack_paths() { (cd "$WORK" && zip -qr9 -X "$OUT/module.zip" "$@" -x '*/.gitkeep'); }
 load_conf() {
     UPSTREAM_URL="" UPSTREAM_BRANCH="" ZIP_PREFIX="${REPOSITORY#*/}" VERSION_CODE_FLOOR=0 VERSION_CODE_OFFSET=0
-    UPDATE_JSON_PATH=".forgejo/update.json" SYNC_ROOT_PROP="" CHANGELOG_PATH=""
+    UPDATE_JSON_PATH=".forgejo/update.json" CHANGELOG_PATH=""
     . "$1"
 }
 
@@ -406,7 +400,7 @@ for i in 1 2 3 4 5; do curl -fsSL --connect-timeout 30 --max-time 600 -o "$REL/a
 [ "$(sha "$REL/anon.zip")" = "$ZIP_SHA" ] || die "anonymous download of $ZIP_URL differs"
 log "published $TAG"
 
-# update.json (and the fork-owned module.prop) in main. main can move between the fetch and the
+# update.json in main. main can move between the fetch and the
 # push (a push to main while the release ran): the refused push is followed by a new fetch and the
 # commit redone on main's new tip, a bounded number of times
 pushed=0
@@ -421,16 +415,7 @@ with open(path, "w") as f:
     f.write(json.dumps({"version": version, "versionCode": int(vc), "zipUrl": zip_url, "changelog": changelog}, indent=2) + "\n")
 PY
     git add -- "$UPDATE_JSON_PATH"
-    if declare -F release_files >/dev/null; then
-        RELEASE_FILES="" ZIP_SIZE="$(stat -c %s "$ZIP")"
-        release_files
-        for f in $RELEASE_FILES; do git add -- "$f"; done
-    fi
-    if [ -n "$SYNC_ROOT_PROP" ]; then
-        sed -i -E "s|^version=.*|version=$(sedq "$VERSION")|; s|^versionCode=.*|versionCode=$VC|; s|^updateJson=.*|updateJson=$(sedq "$UPDATE_URL")|" "$SYNC_ROOT_PROP"
-        git add -- "$SYNC_ROOT_PROP"
-    fi
-    # a push whose reply was lost may have landed: main then already holds these files
+    # a push whose reply was lost may have landed: main then already holds update.json
     if git diff --cached --quiet; then pushed=1; break; fi
     git commit -q -m "update.json: $VERSION (versionCode $VC)"
     if git_auth push -q origin HEAD:refs/heads/main; then pushed=1; break; fi

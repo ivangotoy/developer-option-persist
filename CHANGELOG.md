@@ -19,6 +19,7 @@ All notable changes to Developer Options Persist are documented here.
 ### Fork fixes after v14-ci22
 
 - Releases (fork build): the upstream line of the release notes is always the one the build step checked itself; a file the build leaves in its output folder can no longer replace it. `.forgejo/module-ci.conf` no longer honours `prebuilt()` (a conf that defines it now runs `build()`).
+- Releases (fork build): `.forgejo/module-ci.conf` no longer honours `release_files()` or `SYNC_ROOT_PROP`, two hooks this repository never used: a release commits only `update.json` to `main`.
 
 ---
 
