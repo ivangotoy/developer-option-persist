@@ -338,6 +338,7 @@ check "release: published asset carries the forge updateJson" bash -c '[ "$(sed 
 check "release: zip versionCode is module.prop's + 3 ($((BUILT_VC + 3)))" bash -c '[ "$(sed -n "s/^versionCode=//p" <<<"$1")" = "$2" ]' _ "$(zip_prop "$S/asset.zip")" "$((BUILT_VC + 3))"
 check "release: update.json versionCode is module.prop's + 3 ($((BUILT_VC + 3)))" [ "$(origin_show .forgejo/update.json | json_get versionCode)" = "$((BUILT_VC + 3))" ]
 check "release: its body carries the versionCode the next release reads" [ "$(release_list_vc < "$S/list.json" 2>/dev/null)" = "$VC" ]
+check "release: its body names the dispatched commit and the upstream line of the build step" [ "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))[0]["body"].split("\n")[0])' "$S/list.json" 2>/dev/null)" = "Built by module-release #$RUN_NUMBER from ${BASE:0:12} (nikakvo/developer-option-persist@main ${BASE:0:12})." ]
 check "release: root module.prop untouched" bash -c '[ "$1" = "$2" ]' _ "$(origin_show module.prop)" "$(cat "$REPO/module.prop")"
 
 check "release: token in no curl or git argv" no_token_in_argv
