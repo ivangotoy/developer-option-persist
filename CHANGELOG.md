@@ -10,6 +10,7 @@ All notable changes to Developer Options Persist are documented here.
 ### Fork fixes after v14-ci20
 
 - Releases (fork build): the build and its tests can no longer add environment variables or `PATH` entries for the release step that holds the forge token; a build that changes them fails and nothing is released.
+- Releases (fork build): a commit pushed to `main` while a release runs no longer leaves the release published with `update.json` still naming the previous version; the `update.json` commit is made again on top of the new `main`.
 
 ---
 

@@ -49,6 +49,22 @@ while [ "\$i" -lt "\${GIT_CONFIG_COUNT:-0}" ]; do
   [ "\$k" = http.extraHeader ] && echo "\$1" >> "\$MCI_LOG/git-env-auth"
   i=\$((i + 1))
 done
+# MCI_RACE=<scenario dir>: right before the first push, a foreign commit lands on main of the bare
+# origin (another push to main while the release runs). MCI_LOST=<scenario dir>: the first push is
+# made and then answered as failed (a reply lost on the way back).
+if [ "\$1" = push ] && [ -n "\${MCI_RACE:-}" ] && [ ! -e "\$MCI_RACE/race-done" ]; then
+  : > "\$MCI_RACE/race-done"
+  ( unset GIT_CONFIG_COUNT
+    export GIT_AUTHOR_NAME="Example Dev" GIT_AUTHOR_EMAIL=dev@example.invalid GIT_COMMITTER_NAME="Example Dev" GIT_COMMITTER_EMAIL=dev@example.invalid
+    "$REAL_GIT" clone -q "\$MCI_RACE/origin.git" "\$MCI_RACE/race" && cd "\$MCI_RACE/race" &&
+      echo foreign > example-foreign.txt && "$REAL_GIT" add example-foreign.txt &&
+      "$REAL_GIT" commit -q -m "example foreign commit" && "$REAL_GIT" push -q origin HEAD:refs/heads/main ) > "\$MCI_RACE/race.out" 2>&1
+fi
+if [ "\$1" = push ] && [ -n "\${MCI_LOST:-}" ] && [ ! -e "\$MCI_LOST/lost-done" ]; then
+  : > "\$MCI_LOST/lost-done"
+  "$REAL_GIT" "\$@"
+  exit 1
+fi
 exec "$REAL_GIT" "\$@"
 EOF
 chmod 755 "$W/bin/curl" "$W/bin/git"
@@ -218,6 +234,7 @@ PY
 
   # SIG=TERM|HUP|INT (SIG_TO=pid|group): sent once the fake forge holds the HOLD request
   (cd "$S" && export GIT_ALLOW_PROTOCOL=file PATH="${LATE_PATH:+$LATE_PATH:}$W/bin:$PATH" TMPDIR="$S/tmp" MCI_LOG="$S/log" SERVER_URL="$SERVER_URL" \
+    MCI_RACE="${RACE:+$S}" MCI_LOST="${LOST:+$S}" \
     REPOSITORY="$REPOSITORY" BASE_SHA="$RUN_BASE" RELEASE_TOKEN="$TOKEN" RUN_NUMBER="$RUN_NUMBER" &&
     if [ -n "${SIG:-}" ]; then
       run_signalled "$SIG" "${SIG_TO:-pid}" "$S/held" bash "$REPO/.forgejo/module-ci.sh" release "$S/src"
@@ -328,6 +345,17 @@ check "release: git clone and the one push (update.json) get the token from the 
 check "release: header file removed after success" tmp_empty
 check "release: every curl call has --connect-timeout 30 --max-time 600" curl_timeouts
 check "release: --retry on GET API calls only, never POST/PATCH/DELETE" retry_reads_only
+
+# ---------- main moves between the fetch of main and the push of update.json ----------
+# The refused push must not leave the release published with update.json naming the previous one.
+
+RACE=1 scenario push-race "" "" ""
+check "update.json push refused (a commit landed on main after the fetch): released, pushed twice" bash -c '[ "$1" = 0 ] && [ -e "$2/race-done" ] && [ "$(grep -cx push "$2/log/git-env-auth")" = 2 ]' _ "$RC" "$S"
+check "update.json push refused: the commit that landed in between stays in main" bash -c 'f=$("$1" -C "$2/race" rev-parse HEAD) && "$1" --git-dir "$2/origin.git" merge-base --is-ancestor "$f" main' _ "$REAL_GIT" "$S"
+check "update.json push refused: update.json in main names versionCode $VC" [ "$(origin_show .forgejo/update.json | json_get versionCode)" = "$VC" ]
+check "update.json push refused: main is the dispatched commit, the foreign commit and the update.json commit" bash -c '[ "$("$1" --git-dir "$2/origin.git" rev-list --count main)" = "$(( $("$1" --git-dir "$2/origin.git" rev-list --count "$3") + 2 ))" ] && [ "$("$1" --git-dir "$2/origin.git" rev-parse main^^)" = "$3" ]' _ "$REAL_GIT" "$S" "$BASE"
+LOST=1 scenario push-lost "" "" ""
+check "update.json push made but answered as failed: released, one update.json commit in main" bash -c '[ "$1" = 0 ] && [ -e "$2/lost-done" ] && [ "$("$3" --git-dir "$2/origin.git" rev-parse main^)" = "$4" ] && grep -q "push of update.json refused (try 1 of 5)" "$2/out"' _ "$RC" "$S" "$REAL_GIT" "$BASE"
 
 # ---------- a pipe writer that touches the pipe again after its data ----------
 # Under pipefail its SIGPIPE ended the release without a word when a reader stopped early.
