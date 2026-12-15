@@ -1088,8 +1088,10 @@ check "uninstall.sh custom: the same two originals, the first back, the one with
 _sl=$(command -v sleep)
 if [ "$(id -u)" = 0 ]; then
   skip "--daemon-start waits 0.2 s steps (runs as root: daemon_detach would move this run into other cgroups)"
+  skip "--daemon-start gives up after 50 waits (runs as root)"
 elif [ "${_sl#/}" = "$_sl" ]; then
   skip "--daemon-start waits 0.2 s steps (sleep is no program here: $_sl)"
+  skip "--daemon-start gives up after 50 waits (sleep is no program here: $_sl)"
 else
   newcase daemon-start-wait
   mkdir -p "$C/bin"
@@ -1103,6 +1105,17 @@ else
   svc --daemon-stop >/dev/null
   [ -n "$_dp" ] && kill "$_dp" 2>/dev/null
   _bg=""
+  # With no daemon coming up it gives up after 50 waits of 0.2 s (10 s, as upstream's 10 of 1 s):
+  # an sh in front of PATH ends the daemon's shell at once, the sleep logs and returns at once.
+  newcase daemon-start-none
+  mkdir -p "$C/bin"
+  _sh=$(command -v sh)
+  printf '#!%s\ncase " $* " in *" --daemon "*) exit 0 ;; esac\nexec %s "$@"\n' "$_sh" "$_sh" >"$C/bin/sh"
+  printf '#!/bin/sh\ncase " $(tr "\\000" " " </proc/$PPID/cmdline 2>/dev/null)" in *" --daemon-start "*) echo "$1" >>"%s/sleeps"; exit 0 ;; esac\nexec %s "$@"\n' \
+    "$C" "$_sl" >"$C/bin/sleep"
+  chmod 755 "$C/bin/sh" "$C/bin/sleep"
+  OUT=$(PATH="$C/bin:$PATH" svc --daemon-start)
+  check "--daemon-start: no daemon comes up: 50 waits of 0.2 s, then daemon=failed rc=1" eval 'outhas daemon=failed && outhas rc=1 && test "$(grep -cx 0.2 "$C/sleeps")" = 50 && test "$(wc -l <"$C/sleeps")" -eq 50'
 fi
 
 # -- More cases --
