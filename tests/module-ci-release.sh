@@ -754,5 +754,12 @@ else
     bad "release token: Release step children: $(tr '\n' ' ' < "$EW/calls") $(tail -n 1 "$EW/step.err")"
 fi
 
+# module-ci.sh prop_get under pipefail, cut from the script and run as it runs it: the first value of
+# a key with many lines (module.prop in the zip is build-user data), not a SIGPIPE exit (status 141,
+# no error line) from a reader that quits after line 1
+PGD="$W/pipefail"; mkdir -p "$PGD"
+{ printf 'id=x\nversion=v1-first\n'; awk 'BEGIN { for (i = 0; i < 40000; i++) print "version=v0-dup" }'; } > "$PGD/module.prop"
+pg_out=$(bash -c 'set -euo pipefail; eval "$(sed -n "/^prop_get() /p" "$1")"; v="$(prop_get version "$2")"; echo "v=$v"' _ "$REPO/.forgejo/module-ci.sh" "$PGD/module.prop" 2>&1); pg_rc=$?
+check "release: prop_get of a key on 40000 lines under pipefail: the first value, no SIGPIPE exit" [ "$pg_rc:$pg_out" = "0:v=v1-first" ]
 
 exit 0
