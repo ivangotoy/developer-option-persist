@@ -672,8 +672,6 @@ build_case() {
 build_case build-desc-link 'echo example-target > "$X/target"; ln -s "$X/target" "$OUT/desc"; : > "$OUT/module.zip"'
 check "build step, desc left as a link by build(): the file it points at is not written" [ "$(cat "$G/x/target")" = example-target ]
 check "build step, desc left as a link by build(): desc written as a file of its own" bash -c '[ "$1" = 0 ] && [ -f "$2" ] && [ ! -L "$2" ]' _ "$RC" "$G/src/.ci-out/desc"
-build_case build-updesc-link 'echo example-secret > "$X/secret"; ln -s "$X/secret" "$OUT/upstream-desc"; : > "$OUT/module.zip"'
-check "build step, upstream-desc left as a link by build(): fails without reading it" bash -c '[ "$1" != 0 ] && ! grep -q example-secret "$2/src/.ci-out/desc" 2>/dev/null && grep -q "upstream-desc is not a regular file" "$2/out"' _ "$RC" "$G"
 build_case build-out-link 'mkdir "$X/out"; : > "$X/out/module.zip"; rm -rf "$OUT"; ln -s "$X/out" "$OUT"'
 check "build step, .ci-out replaced by a link: fails without writing through it" bash -c '[ "$1" != 0 ] && [ ! -e "$2/x/out/desc" ]' _ "$RC" "$G"
 
@@ -715,12 +713,13 @@ check "build step ended by TERM: the build user's kill -9 -1 still reached the r
 # ---------- build step: upstream must already be in the dispatched commit ----------
 # Upstream is merged and reviewed in main by hand; the build never merges it. up_case NAME
 # new|merged: a local bare upstream whose main has one commit the dispatched commit lacks
-# (new), or is the dispatched commit (merged). Same stubs as the build step cases above.
+# (new), or is the dispatched commit (merged). Same stubs as the build step cases above. An
+# optional third argument runs in build() before the zip is made (end it with ";").
 up_case() {
   G="$W/$1"
   mkdir -p "$G/src/.forgejo"
   cp "$REPO/.forgejo/module-ci.sh" "$G/src/.forgejo/"
-  printf 'UPSTREAM_URL=file://%s/upstream.git\nUPSTREAM_BRANCH=main\nbuild() { : > "$OUT/module.zip"; }\n' "$G" > "$G/src/.forgejo/module-ci.conf"
+  printf 'UPSTREAM_URL=file://%s/upstream.git\nUPSTREAM_BRANCH=main\nbuild() { %s : > "$OUT/module.zip"; }\n' "$G" "${3:-}" > "$G/src/.forgejo/module-ci.conf"
   (
     set -e
     cd "$G/src"
@@ -750,6 +749,10 @@ check "build step, upstream has new commits: no merge made, nothing built" bash 
 up_case build-up-merged merged
 check "build step, upstream already in main: built from the dispatched commit" bash -c '[ "$1" = 0 ] && [ -e "$2/src/.ci-out/module.zip" ] && [ "$("$3" -C "$2/src" rev-parse HEAD)" = "$4" ]' _ "$RC" "$G" "$REAL_GIT" "$UPBASE"
 check "build step, upstream already in main: release note names the upstream commit" grep -q "@main ${UPBASE:0:12}" "$G/src/.ci-out/desc"
+# the release note's upstream line is the root step's own check: a file build() leaves in .ci-out
+# does not replace it
+up_case build-up-desc-file merged 'echo example-note > "$OUT/upstream-desc";'
+check "build step, build() leaves a note file: release note still names the upstream commit" bash -c '[ "$1" = 0 ] && grep -q "@main ${2:0:12}" "$3" && ! grep -q example-note "$3" || { echo "     rc=$1 desc: $(cat "$3" 2>&1)"; exit 1; }' _ "$RC" "$UPBASE" "$G/src/.ci-out/desc"
 
 # release env: an environment entry whose name is no shell identifier stays exported in bash and
 # reaches every child; release mode must drop it. Real: the start block cut from module-ci.sh, then a

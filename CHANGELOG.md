@@ -16,6 +16,10 @@ All notable changes to Developer Options Persist are documented here.
 
 - Restart Daemon, Apply Now with the daemon stopped and `service.sh --daemon-start` look for the new daemon every 0.2 seconds instead of waiting a whole second first, so they answer sooner.
 
+### Fork fixes after v14-ci22
+
+- Releases (fork build): the upstream line of the release notes is always the one the build step checked itself; a file the build leaves in its output folder can no longer replace it. `.forgejo/module-ci.conf` no longer honours `prebuilt()` (a conf that defines it now runs `build()`).
+
 ---
 
 ## v14

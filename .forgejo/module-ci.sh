@@ -28,8 +28,6 @@
 #   CHANGELOG_PATH                  changelog file in the tree ("" = none); its section headed
 #                                   "... after <last released version>" goes into the release body
 #   build()                         runs in the tree, leaves the module zip at "$OUT/module.zip"
-#   prebuilt()                      instead of build: puts an upstream release zip at
-#                                   "$OUT/module.zip" and a one-line source note in "$OUT/upstream-desc"
 #   release_files()                 optional, release step: writes extra fork-only files for the
 #                                   update.json commit (in-app update feeds) and lists them in
 #                                   RELEASE_FILES; sees VERSION VC TAG ZIP_NAME ZIP_URL ZIP_SHA ZIP_SIZE
@@ -93,7 +91,7 @@ load_conf() {
 if [ "$MODE" = build-user ]; then
     # unprivileged part of the build step
     cd "$WORK"; load_conf .forgejo/module-ci.conf
-    if declare -F prebuilt >/dev/null; then prebuilt; else build; fi
+    build
     exit 0
 fi
 
@@ -103,7 +101,7 @@ if [ "$MODE" = build ]; then
     git checkout -q -B main "$BASE_SHA"
     printf '.ci-out/\n.ci-home/\n' >> .git/info/exclude
     DESC=""
-    if ! declare -F prebuilt >/dev/null && [ -n "$UPSTREAM_URL" ]; then
+    if [ -n "$UPSTREAM_URL" ]; then
         # upstream code reaches a release only through a reviewed push to main, never by a
         # merge made here
         log "checking $UPSTREAM_URL $UPSTREAM_BRANCH"
@@ -167,10 +165,6 @@ if [ "$MODE" = build ]; then
     # .ci-out belongs to the build user: no link in it is followed as root
     [ -d "$OUT" ] && [ ! -L "$OUT" ] || die "$OUT is not a directory"
     [ -f "$OUT/module.zip" ] || die "build left no $OUT/module.zip"
-    if [ -e "$OUT/upstream-desc" ] || [ -L "$OUT/upstream-desc" ]; then
-        [ -f "$OUT/upstream-desc" ] && [ ! -L "$OUT/upstream-desc" ] || die "$OUT/upstream-desc is not a regular file"
-        DESC="$(head -n1 "$OUT/upstream-desc")"
-    fi
     rm -f "$OUT/desc"
     printf '%s\n' "$DESC" > "$OUT/desc"
     log "build done"
