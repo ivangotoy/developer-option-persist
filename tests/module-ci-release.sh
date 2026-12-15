@@ -806,7 +806,9 @@ check "release: prop_get of a key on 40000 lines under pipefail: the first value
 # whose update.json names the last release 1.0-ci4: the changelog section headed "... after 1.0-ci4"
 # as written (backticks, $, quotes, a versionCode line) after a blank line, not the look-alike
 # "after 1.0-ci40", the older section or what follows the next heading or "---"; with no such
-# section the body stays as it was; a section longer than 60000 characters JSON-escaped is cut
+# section the body stays as it was (the last release is read from main's tip and the section from
+# the dispatched commit: here main's tip names 1.0-ci5 and has a section after it that the
+# dispatched commit, one behind, lacks); a section longer than 60000 characters JSON-escaped is cut
 # before the character that would pass it (here an e-acute, 6 characters escaped)
 NTD="$W/notes"
 rm -rf "$NTD"; mkdir -p "$NTD"; git init -q "$NTD"
@@ -816,13 +818,14 @@ printf '%s\n' '# Changelog' '' '### Fork fixes after 1.0-ci40' '' '* a look-alik
     '---' '' '## 0.9' '' '* upstream text' > "$NTD/CL.md"
 (cd "$NTD" && git add -A && git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm c)
 nt_prog='/^notes() {/,/^\[ -z "$NOTES" \] || BODY=/p'
-nt_run() { (cd "$NTD" && CHANGELOG_PATH=CL.md UPDATE_JSON_PATH=u.json SRC_SHA="$(git rev-parse HEAD)" BODY="$(printf 'Built by module-release #1.\nversionCode 6')" \
+nt_run() { (cd "$NTD" && CHANGELOG_PATH=CL.md UPDATE_JSON_PATH=u.json SRC_SHA="$(git rev-parse "${1:-HEAD}")" BODY="$(printf 'Built by module-release #1.\nversionCode 6')" \
     bash -c 'set -euo pipefail; eval "$(sed -n "$2" "$1")"; printf "%s" "$BODY"' _ "$REPO/.forgejo/module-ci.sh" "$nt_prog" 2>&1); }
 nt_got=$(nt_run)
 nt_want=$(printf '%s\n' 'Built by module-release #1.' 'versionCode 6' '' '### Fork fixes after 1.0-ci4' '' '* a `ctl.sh` fix for $HOME "quoted"' 'versionCode 9999')
 printf '%s\n' '{"version": "1.0-ci5", "versionCode": 6}' > "$NTD/u.json"
+printf '%s\n' '' '### Fork fixes after 1.0-ci5' '' '* only in main' >> "$NTD/CL.md"
 (cd "$NTD" && git add -A && git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm c)
-nt_none=$(nt_run)
+nt_none=$(nt_run HEAD~1)
 nt_none_want=$(printf 'Built by module-release #1.\nversionCode 6')
 # "### Fork fixes after 1.0-ci5" (28) and a blank line (2 newlines, 4 escaped): 59965 x reach 59997
 nt_x=$(printf '%059965d' 0 | tr 0 x)
@@ -831,7 +834,7 @@ printf '%s\n' '### Fork fixes after 1.0-ci5' '' "$nt_x$(printf '\303\251') and m
 nt_cut=$(nt_run)
 nt_cut_want=$(printf '%s\n' 'Built by module-release #1.' 'versionCode 6' '' '### Fork fixes after 1.0-ci5' '' "$nt_x")
 check "release body: the changelog section after the last release, as written, after a blank line; not a look-alike, the older one or what follows the next heading" [ "$nt_got" = "$nt_want" ]
-check "release body: no changelog section after the last release: the body as it was" [ "$nt_none" = "$nt_none_want" ]
+check "release body: no section after the last release (main's tip) in the dispatched commit's changelog: the body as it was" [ "$nt_none" = "$nt_none_want" ]
 check "release body: a section over 60000 characters JSON-escaped: cut before the character that passes it" [ "$nt_cut" = "$nt_cut_want" ]
 
 exit 0
