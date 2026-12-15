@@ -328,6 +328,7 @@ GET /$REPOSITORY/raw/branch/main/.forgejo/update.json anon
 EOF
 check "release: forge calls in order (draft, upload, download-verify, publish, tag, anon download, update.json)" same_file "$S/want" "$S/calls"
 check "release: update.json commit right on top of the dispatched commit" [ "$("$REAL_GIT" --git-dir "$S/origin.git" rev-parse main^ 2>/dev/null)" = "$BASE" ]
+check "release: the update.json commit changes .forgejo/update.json only" [ "$("$REAL_GIT" --git-dir "$S/origin.git" diff --name-only main^ main 2>/dev/null)" = .forgejo/update.json ]
 check "release: update.json commit message" [ "$("$REAL_GIT" --git-dir "$S/origin.git" log -1 --format=%s main 2>/dev/null)" = "update.json: $TAG (versionCode $VC)" ]
 check "release: update.json versionCode" [ "$(origin_show .forgejo/update.json | json_get versionCode)" = "$VC" ]
 check "release: update.json zipUrl" [ "$(origin_show .forgejo/update.json | json_get zipUrl)" = "$SERVER_URL/$REPOSITORY/releases/download/$TAG/$ZIP_NAME" ]
