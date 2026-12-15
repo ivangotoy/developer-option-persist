@@ -2,6 +2,13 @@
 
 All notable changes to Developer Options Persist are documented here.
 
+## Unreleased
+
+**Fork fixes**
+- Restore Original puts back the saved value of a custom setting of any length, as uninstall does. Before, a value longer than 92 characters was left as it was ("held a value the module does not write back").
+
+---
+
 ## v14
 
 **Module**

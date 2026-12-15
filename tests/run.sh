@@ -1062,6 +1062,15 @@ else
   skip "workflow dispatched-commit check (needs python3 and git)"
 fi
 
+# Restore Original puts back a custom original of any length, as uninstall.sh does (fork fix:
+# restore_originals in sh/common.sh checks the character set only, the rule uninstall.sh uses).
+newcase restore-custom-long
+_long=$(printf '%0100d' 0 | tr 0 a)
+echo "$_long" >"$FAKE/settings/system/example_long"
+svc --custom-add system example_long 5 >/dev/null
+OUT=$(svc --restore)
+check "--restore custom: a 100-character original back, as uninstall puts it" eval 'outhas rc=0 && outhas restored=1 && test "$(sget system example_long)" = "$_long"'
+
 # -- More cases --
 # A short write that printf does not report (lossy, above) must not replace
 # module.prop, an export or the mock app cache.

@@ -1505,7 +1505,7 @@ restore_originals() {
     key_info "$_ro_k"
     case "$TYPE:$_ro_v" in
       raw:null | raw:) ;;
-      raw:*) valid_custom_value "$_ro_v" || {
+      raw:*[!A-Za-z0-9._,:+-]*) {
           log_warn "restore: $TARGET held a value the module does not write back - left as it is"
           continue
         } ;;
