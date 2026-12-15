@@ -1063,13 +1063,24 @@ else
 fi
 
 # Restore Original puts back a custom original of any length, as uninstall.sh does (fork fix:
-# restore_originals in sh/common.sh checks the character set only, the rule uninstall.sh uses).
-newcase restore-custom-long
-_long=$(printf '%0100d' 0 | tr 0 a)
-echo "$_long" >"$FAKE/settings/system/example_long"
-svc --custom-add system example_long 5 >/dev/null
+# restore_originals in sh/common.sh checks the character set only, the rule uninstall.sh uses):
+# a 100-character original made of every character of that set comes back, one with a space is
+# left as it is. uninstall.sh gets the same two originals.
+custom_long_case() {
+  newcase "$1"
+  echo "$_long" >"$FAKE/settings/system/example_long"
+  echo "a b" >"$FAKE/settings/system/example_space"
+  svc --custom-add system example_long 5 >/dev/null
+  svc --custom-add system example_space 5 >/dev/null
+}
+_long=$(printf '%0100d' 0 | sed 's/0000000000/aZ09._,:+-/g')
+custom_long_case restore-custom-long
 OUT=$(svc --restore)
-check "--restore custom: a 100-character original back, as uninstall puts it" eval 'outhas rc=0 && outhas restored=1 && test "$(sget system example_long)" = "$_long"'
+check "--restore custom: a 100-character original of every character uninstall puts back, back" eval 'outhas rc=0 && outhas restored=1 && test "$(sget system example_long)" = "$_long"'
+check "--restore custom: an original with a space left as it is" test "$(sget system example_space)" = 5
+custom_long_case uninstall-custom-long
+sh "$M/uninstall.sh" >/dev/null 2>&1
+check "uninstall.sh custom: the same two originals, the first back, the one with a space left as it is" eval 'test "$(sget system example_long)" = "$_long" && test "$(sget system example_space)" = 5'
 
 # --daemon-start looks for the new daemon every 0.2 s, not after a whole second (fork fix:
 # cmd_daemon_start in service.sh). A sleep in front of PATH logs the waits of the
