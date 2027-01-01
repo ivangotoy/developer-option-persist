@@ -1385,6 +1385,46 @@ echo 0 >"$FAKE/settings/global/adb_wifi_enabled"
 OUT=$(svc --apply)
 check "wifi, BSSID hidden (02:00:00:00:00:00): left off" test "$(sget global adb_wifi_enabled)" = 0
 
+# Android shows the network only at the last look-up of a connect and does not
+# keep the first write: the second try is made all the same. Right after the
+# connect `cmd wifi status` names no network; writes counts the real writes.
+for _r in refused held; do
+  newcase "wifi-last-look-$_r"
+  wifi up aa:bb:cc:00:11:22
+  mv "$FAKE/wifi-status" "$FAKE/wifi-shown"
+  echo "Wifi is enabled" >"$FAKE/wifi-status"
+  echo adb_wifi_enabled >"$FAKE/refuse"
+  echo 0 >"$FAKE/settings/global/adb_wifi_enabled"
+  mkdir -p "$DOP_DATA_DIR"
+  echo adb_wifi_enabled=1 >"$DOP_DATA_DIR/config"
+  OUT=$(sh -c 'set -- --status; . "$0" >/dev/null
+settings() {
+  [ "$1" != put ] || echo "$3" >>"$FAKE/writes"
+  command settings "$@"
+}
+look() {
+  WIFI_RETRY=0
+  check_keys adb_wifi_enabled
+  echo "$1=$RES_adb_wifi_enabled retry=$WIFI_RETRY writes=$(grep -c . "$FAKE/writes") errors=$(cat "$LOG_FILE" 2>/dev/null | grep -c ERROR)"
+}
+: >"$FAKE/writes"
+load_config
+look one
+look two
+mv "$FAKE/wifi-shown" "$FAKE/wifi-status"
+look three
+case "$FAKE" in */wifi-last-look-held/*) rm -f "$FAKE/refuse" ;; esac
+look four
+look five' "$M/service.sh" 2>&1)
+  check "wifi, shown at the last look-up ($_r): first try did not hold, looked at again" eval 'outhas "two=ok retry=1 writes=0 errors=0" && outhas "three=ok retry=1 writes=1 errors=0"'
+  if [ "$_r" = refused ]; then
+    check "wifi, shown at the last look-up: second try made, did not hold - error" outhas "four=fail retry=0 writes=2 errors=1"
+    check "wifi, shown at the last look-up: no third try" outhas "five=ok retry=0 writes=2 errors=1"
+  else
+    check "wifi, shown at the last look-up: second try made and held - on" eval 'outhas "four=ok retry=0 writes=2 errors=0" && test "$(sget global adb_wifi_enabled)" = 1'
+  fi
+done
+
 # --wifi-pair-done answers busy when Developer Options could not be hidden
 # again (the apply lock is held), and keeps the window for the next try.
 newcase wifi-pair-busy

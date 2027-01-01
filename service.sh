@@ -309,9 +309,11 @@ check_keys() {
       fi
       # Android may turn wireless debugging off again while it is still
       # connecting (right after boot). The first time is no error; the
-      # daemon looks again WIFI_POLL seconds later.
+      # daemon looks again WIFI_POLL seconds later. This look-up is given
+      # back (once per connect, WIFI_TRIES), so one is left for that look.
       if [ "$_ck_net" -eq 1 ] && [ "$WIFI_TRIES" -lt 2 ]; then
         log_warn "Wireless debugging did not stay on (first try after this connect)"
+        WIFI_LEFT=$((WIFI_LEFT + 1))
         WIFI_RETRY=1
         eval "RES_$_ck_k=ok"
         continue
