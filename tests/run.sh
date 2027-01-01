@@ -1053,14 +1053,14 @@ fi
 
 # The zip holds only what build() packs: tests/ must not be one of the paths.
 zip_paths_ok() {
-  _zp=$(sed -n 's/^[[:space:]]*pack_paths[[:space:]]//p' "$REPO/.forgejo/module-ci.conf")
+  _zp=$(sed -n 's/^PACK_PATHS="\(.*\)"$/\1/p' "$REPO/.forgejo/module-ci.conf")
   [ -n "$_zp" ] || return 1
   for _p in $_zp; do
     case "$_p" in tests | tests/* | . | ./ | '*') return 1 ;; esac
   done
   return 0
 }
-check "module-ci.conf pack_paths leave out tests/" zip_paths_ok
+check "module-ci.conf PACK_PATHS leave out tests/" zip_paths_ok
 # The release build tests the dispatched tree before it packs it: module-ci.sh build-user (the build
 # user's half of `module-ci.sh build`) runs build() of the conf in a workdir whose tests/run.sh is
 # a stub. A failing stub leaves no module.zip; a passing one runs before the zip is packed.
@@ -1068,7 +1068,7 @@ build_user() { # build_user <exit code of the stub tests/run.sh>
   _bw=$W/build-$1
   mkdir -p "$_bw/tests" "$_bw/.forgejo/" "$_bw/.ci-out" || return 1
   cp "$REPO/.forgejo/module-ci.sh" "$REPO/.forgejo/module-ci.conf" "$_bw/.forgejo/" || return 1
-  for _p in $(sed -n 's/^[[:space:]]*pack_paths[[:space:]]//p' "$REPO/.forgejo/module-ci.conf"); do
+  for _p in $(sed -n 's/^PACK_PATHS="\(.*\)"$/\1/p' "$REPO/.forgejo/module-ci.conf"); do
     cp -R "$REPO/$_p" "$_bw/$_p" || return 1
   done
   printf '#!/bin/sh\n[ -e .ci-out/module.zip ] || echo before-zip >tests/ran\nexit %s\n' "$1" >"$_bw/tests/run.sh"

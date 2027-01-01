@@ -132,8 +132,9 @@ scenario() {
   printf '[user]\n\tname = Example Dev\n\temail = dev@example.invalid\n[init]\n\tdefaultBranch = main\n' > "$GIT_CONFIG_GLOBAL"
   printf '[url "file://%s/upstream.git"]\n\tinsteadOf = https://github.com/nikakvo/developer-option-persist.git\n' "$S" >> "$GIT_CONFIG_GLOBAL"
   (cd "$REPO" && tar -c --exclude=./.git --exclude=./.ci-out .) | tar -x -C "$S/seed"
-  # build() of the conf runs tests/run.sh, which runs this harness: the fixture's copy passes at once
-  printf '#!/bin/sh\nexit 0\n' > "$S/seed/tests/run.sh"
+  # build() of the conf runs tests/run.sh, which runs this harness: the fixture's copy passes at once,
+  # after TEST_CODE (what a test does in the folder the zip is packed from)
+  printf '#!/bin/sh\n%s\nexit 0\n' "${TEST_CODE:-}" > "$S/seed/tests/run.sh"
   [ -n "$2" ] && printf '%s\n' "$2" >> "$S/seed/.forgejo/module-ci.conf"
   # the update.json main publishes before this release: versionCode 1, or PUB=<versionCode>,
   # PUB=none (no file), PUB=bad (no versionCode in it), PUB=garbage (not JSON); never the repo's
@@ -212,7 +213,8 @@ scenario() {
 import os, sys, zipfile
 with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
     for p in sys.argv[2:]:
-        for f in ([p] if os.path.isfile(p) else sorted(os.path.join(d, n) for d, _, ns in os.walk(p) for n in ns)):
+        # a directory has an entry of its own (n ""), as zip -r makes it
+        for f in ([p] if os.path.isfile(p) else sorted(os.path.join(d, n) for d, _, ns in os.walk(p) for n in ["", *ns])):
             if not f.endswith(".gitkeep"):
                 z.write(f)
 PY
@@ -519,6 +521,40 @@ check "update.json in main not JSON: nothing published" nothing_published
 PUB='"7"' scenario published-string "" "" ""
 check "update.json in main with a versionCode that is not a JSON integer: nothing published" nothing_published
 
+# ---------- the zip holds the files of the dispatched commit ----------
+# A test of the build (TEST_CODE) changes the folder the zip is packed from.
+# stopped_at TEXT: nothing published, and the error line holds TEXT (the file's name)
+stopped_at() { nothing_published && grep "^ERROR: " "$S/out" | grep -qF -e "$1" || { echo "     rc=$RC $(tail -n 1 "$S/out")"; return 1; }; }
+# asset_is_commit: the published zip has the files of build()'s paths at BASE, nothing else;
+# module.prop alone has other content, in its version, versionCode and updateJson lines only
+asset_is_commit() {
+  python3 -I - "$S/asset.zip" "$S/seed" "$BASE" "$REAL_GIT" <<'PY'
+import subprocess, sys, zipfile
+asset, repo, base, git = sys.argv[1:]
+def run(*a): return subprocess.run([git, "-C", repo, *a], check=True, stdout=subprocess.PIPE).stdout
+top = ("META-INF/", "sh/", "webroot/", "customize.sh", "developer-option-persist.png", "module.prop", "service.sh", "uninstall.sh")
+want = {n: run("show", f"{base}:{n}") for n in run("ls-tree", "-r", "-z", "--name-only", base).decode().split("\0") if n.startswith(top)}
+z = zipfile.ZipFile(asset)
+got = {n: z.read(n) for n in z.namelist() if not n.endswith("/")}
+def rest(b): return [l for l in b.decode().splitlines() if l.split("=")[0] not in ("version", "versionCode", "updateJson")]
+if sorted(got) != sorted(want):
+    sys.exit(f"     files: {sorted(set(got) ^ set(want))}")
+diff = [n for n in want if got[n] != want[n]]
+if diff != ["module.prop"] or rest(got["module.prop"]) != rest(want["module.prop"]):
+    sys.exit(f"     content: {diff}")
+PY
+}
+scenario zip-clean "" "" ""
+check "clean build: released" released_as "$VC"
+check "clean build: the published zip holds the dispatched commit's files, other content only in module.prop's version, versionCode and updateJson" asset_is_commit
+TEST_CODE='echo "# example change" >> service.sh' scenario zip-changed "" "" ""
+check "a test changes service.sh before the zip is packed: nothing published, the file is named" stopped_at "'service.sh'"
+# the name is also a pattern that matches packed files
+TEST_CODE='echo example > "sh/*"' scenario zip-more "" "" ""
+check "a test adds a file named sh/* before the zip is packed: nothing published, the file is named" stopped_at "'sh/*'"
+TEST_CODE='rm webroot/help.html' scenario zip-missing "" "" ""
+check "a test removes webroot/help.html before the zip is packed: nothing published, the file is named" stopped_at "'webroot/help.html'"
+
 # the parser on its own: drafts and missing bodies left out, CRLF bodies read, anything but a list refused
 check "release_list_vc: the highest code of the published releases" parses_to 12 \
   '[{"id": 2, "draft": false, "body": "x\r\nversionCode 12\r\ny"}, {"id": 3, "draft": true, "body": "versionCode 99"}, {"id": 4, "draft": false, "body": null}]'
@@ -714,8 +750,9 @@ check "build step ended by TERM: the build user's kill -9 -- -1 still reached th
 
 # ---------- build step: upstream must already be in the dispatched commit ----------
 # Upstream is merged and reviewed in main by hand; the build never merges it. up_case NAME
-# new|merged: a local bare upstream whose main has one commit the dispatched commit lacks
-# (new), or is the dispatched commit (merged). Same stubs as the build step cases above. An
+# new|merged|tagged: a local bare upstream whose main has one commit the dispatched commit lacks
+# (new; tagged: with a tag named main on the dispatched commit), or is the dispatched commit
+# (merged). Same stubs as the build step cases above. An
 # optional third argument runs in build() before the zip is made (end it with ";").
 up_case() {
   G="$W/$1"
@@ -735,6 +772,7 @@ up_case() {
       echo "upstream change" > example-upstream.txt
       "$REAL_GIT" add example-upstream.txt && "$REAL_GIT" commit -q -m "example upstream change"
       "$REAL_GIT" push -q "$G/upstream.git" up:refs/heads/main
+      [ "$2" != tagged ] || "$REAL_GIT" push -q "$G/upstream.git" main:refs/tags/main
       "$REAL_GIT" checkout -q main
     fi
   )
@@ -748,6 +786,8 @@ up_case() {
 up_case build-up-new new
 check "build step, upstream has new commits: refuses and says to merge and review them in main first" bash -c '[ "$1" != 0 ] && grep -qF "upstream has new commits: merge and review them in main first" "$2"' _ "$RC" "$G/out"
 check "build step, upstream has new commits: no merge made, nothing built" bash -c '[ "$("$1" -C "$2/src" rev-parse HEAD)" = "$3" ] && [ ! -e "$2/src/.ci-out/module.zip" ] && [ ! -e "$2/src/.ci-out/merge.bundle" ]' _ "$REAL_GIT" "$G" "$UPBASE"
+up_case build-up-tagged tagged
+check "build step, upstream has new commits and a tag named main on an old one: refuses, nothing built" bash -c '[ "$1" != 0 ] && grep -qF "upstream has new commits: merge and review them in main first" "$2/out" && [ ! -e "$2/src/.ci-out/module.zip" ] || { echo "     rc=$1 $(tail -n 1 "$2/out")"; exit 1; }' _ "$RC" "$G"
 up_case build-up-merged merged
 check "build step, upstream already in main: built from the dispatched commit" bash -c '[ "$1" = 0 ] && [ -e "$2/src/.ci-out/module.zip" ] && [ "$("$3" -C "$2/src" rev-parse HEAD)" = "$4" ]' _ "$RC" "$G" "$REAL_GIT" "$UPBASE"
 check "build step, upstream already in main: release note names the upstream commit" grep -q "@main ${UPBASE:0:12}" "$G/src/.ci-out/desc"

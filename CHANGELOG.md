@@ -12,6 +12,8 @@ All notable changes to Developer Options Persist are documented here.
 - Releases (fork build): the upstream line of the release notes is always the one the build step checked itself; a file the build leaves in its output folder can no longer replace it. `.forgejo/module-ci.conf` no longer honours `prebuilt()` (a conf that defines it now runs `build()`).
 - Releases (fork build): `.forgejo/module-ci.conf` no longer honours `release_files()` or `SYNC_ROOT_PROP`, two hooks this repository never used: a release commits only `update.json` to `main`.
 - Releases (fork build): a process the build leaves running is really ended before the release step, which holds the forge token. Before, the command that ends it was refused and the error was hidden; now the release stops when it fails.
+- Releases (fork build): the check that `main` holds all upstream commits always looks at upstream's branch. Before, a tag with the branch's name in the upstream repository was taken instead, and a release could be built while upstream had new commits; now the build stops then too.
+- Releases (fork build): before anything is published, each file in the zip is compared with the released commit. Before, a test that ran in the build could change, add or remove a file of the zip and it was still released as built from that commit; now the release stops and names the file.
 
 ---
 

@@ -4,7 +4,8 @@
 #   module-ci.sh build <workdir>    no forge token: check that main holds upstream, build
 #                                   the zip of the dispatched commit (the build runs as an
 #                                   unprivileged user)
-#   module-ci.sh release <workdir>  forge token: version + updateJson into the zip,
+#   module-ci.sh release <workdir>  forge token: compare the zip with the dispatched commit,
+#                                   version + updateJson into the zip,
 #                                   draft -> upload -> download back and verify ->
 #                                   publish -> commit update.json
 # The release step runs this script and the config as fetched from the dispatched
@@ -26,6 +27,8 @@
 #   UPDATE_JSON_PATH                update.json path in main (default .forgejo/update.json)
 #   CHANGELOG_PATH                  changelog file in the tree ("" = none); its section headed
 #                                   "... after <last released version>" goes into the release body
+#   PACK_PATHS                      files and folders of the zip, separated by blanks: build() packs
+#                                   them, the release compares the zip with them in the commit
 #   build()                         runs in the tree, leaves the module zip at "$OUT/module.zip"
 set -euo pipefail
 # git has no timeout of its own: a fetch/clone/push whose server stops sending fails after
@@ -78,7 +81,7 @@ print(vc)'
 pack_paths() { (cd "$WORK" && zip -qr9 -X "$OUT/module.zip" "$@" -x '*/.gitkeep'); }
 load_conf() {
     UPSTREAM_URL="" UPSTREAM_BRANCH="" ZIP_PREFIX="${REPOSITORY#*/}" VERSION_CODE_FLOOR=0 VERSION_CODE_OFFSET=0
-    UPDATE_JSON_PATH=".forgejo/update.json" CHANGELOG_PATH=""
+    UPDATE_JSON_PATH=".forgejo/update.json" CHANGELOG_PATH="" PACK_PATHS=""
     . "$1"
 }
 
@@ -99,7 +102,8 @@ if [ "$MODE" = build ]; then
         # upstream code reaches a release only through a reviewed push to main, never by a
         # merge made here
         log "checking $UPSTREAM_URL $UPSTREAM_BRANCH"
-        git fetch -q "$UPSTREAM_URL" "$UPSTREAM_BRANCH"
+        # the full name: git takes a tag of the short name before the branch
+        git fetch -q "$UPSTREAM_URL" "refs/heads/$UPSTREAM_BRANCH"
         UP_SHA="$(git rev-parse FETCH_HEAD)"
         UP_NAME="${UPSTREAM_URL#https://github.com/}"; UP_NAME="${UP_NAME%.git}"
         git merge-base --is-ancestor "$UP_SHA" HEAD \
@@ -222,6 +226,24 @@ SRC_SHA="$BASE_SHA"
 # turns the writer's SIGPIPE into a silent exit, and head -c touches the pipe once more after its data
 DESC="$(head -c 200 "$OUT/desc" | sed -n 1p | tr -cd '[:print:]')"
 cp "$OUT/module.zip" "$REL/module.zip"
+
+# The build's tests run in the folder the zip is packed from: every entry must be a file (or folder)
+# of the dispatched commit with its content, and none may be missing (pack_paths leaves .gitkeep
+# out). Names from the zip are only looked up among the commit's and printed escaped.
+git archive --format=zip -o "$REL/commit.zip" "$SRC_SHA" ${PACK_PATHS:?}
+python3 -I - "$REL/module.zip" "$REL/commit.zip" <<'PY'
+import sys, zipfile
+built, commit = map(zipfile.ZipFile, sys.argv[1:])
+want = {n: commit.read(n) for n in commit.namelist()}
+for info in built.infolist():
+    if info.filename not in want:
+        sys.exit(f"ERROR: {info.filename!a} is in the zip but not in the dispatched commit")
+    if built.read(info) != want[info.filename]:
+        sys.exit(f"ERROR: {info.filename!a} in the zip is not the file of the dispatched commit")
+for n in want.keys() - set(built.namelist()):
+    if not n.endswith(("/", "/.gitkeep")):
+        sys.exit(f"ERROR: {n!a} of the dispatched commit is missing in the zip")
+PY
 
 # version and updateJson inside the zip
 unzip -p "$REL/module.zip" module.prop > "$REL/built.prop" || die "zip has no module.prop at its root"
