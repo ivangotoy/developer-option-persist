@@ -1998,7 +1998,9 @@ check "no daemon of a case left running after the cases" gone $_dl
 
 # -- .forgejo/module-ci.sh release, offline (tests/module-ci-release.sh) --
 if command -v bash >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 &&
-  command -v git >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
+  command -v git >/dev/null 2>&1 && command -v curl >/dev/null 2>&1 &&
+  command -v unzip >/dev/null 2>&1 && command -v awk >/dev/null 2>&1 &&
+  command -v tar >/dev/null 2>&1; then
   bash "$REPO/tests/module-ci-release.sh" >"$W/mci.out" 2>&1
   _mrc=$?
   while IFS= read -r _l; do
@@ -2013,7 +2015,7 @@ if command -v bash >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 &&
     tail -n 5 "$W/mci.out"
   fi
 else
-  skip "module-ci release harness (needs bash, python3, git and curl)"
+  skip "module-ci release harness (needs bash, python3, git, curl, unzip, awk and tar)"
 fi
 
 # -- WebUI toasts for service.sh answers (tests/webui-toasts.js) --

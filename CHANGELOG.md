@@ -4,22 +4,12 @@ All notable changes to Developer Options Persist are documented here.
 
 ## Unreleased
 
-**Fork fixes**
-- Restore Original puts back the saved value of a custom setting of any length, as uninstall does. Before, a value longer than 92 characters was left as it was ("held a value the module does not write back").
-
-### Fork fixes after v14-ci20
-
-- Releases (fork build): the build and its tests can no longer add environment variables or `PATH` entries for the release step that holds the forge token; a build that changes them fails and nothing is released.
-- Releases (fork build): a commit pushed to `main` while a release runs no longer leaves the release published with `update.json` still naming the previous version; the `update.json` commit is made again on top of the new `main`.
-
-### Fork fixes after v14-ci21
-
-- Restart Daemon, Apply Now with the daemon stopped and `service.sh --daemon-start` look for the new daemon every 0.2 seconds instead of waiting a whole second first, so they answer sooner.
-
 ### Fork fixes after v14-ci22
 
+- Upstream's v15 is merged: uninstall puts the settings back again, and the other changes listed under v15.
 - Releases (fork build): the upstream line of the release notes is always the one the build step checked itself; a file the build leaves in its output folder can no longer replace it. `.forgejo/module-ci.conf` no longer honours `prebuilt()` (a conf that defines it now runs `build()`).
 - Releases (fork build): `.forgejo/module-ci.conf` no longer honours `release_files()` or `SYNC_ROOT_PROP`, two hooks this repository never used: a release commits only `update.json` to `main`.
+- Releases (fork build): a process the build leaves running is really ended before the release step, which holds the forge token. Before, the command that ends it was refused and the error was hidden; now the release stops when it fails.
 
 ---
 
@@ -57,6 +47,12 @@ All notable changes to Developer Options Persist are documented here.
 - The import list names each setting like its card and says on, off, hidden, visible or not managed.
 - The log view takes a line's level and colour from the tag the line starts with, not from the same text inside a value.
 - Help: the file layout lists the export lock and the "no answer yet" mark of the mock app scan.
+
+**Fork fixes**
+- Restore Original puts back the saved value of a custom setting of any length, as uninstall does. Before, a value longer than 92 characters was left as it was ("held a value the module does not write back").
+- Releases (fork build): the build and its tests can no longer add environment variables or `PATH` entries for the release step that holds the forge token; a build that changes them fails and nothing is released.
+- Releases (fork build): a commit pushed to `main` while a release runs no longer leaves the release published with `update.json` still naming the previous version; the `update.json` commit is made again on top of the new `main`.
+- Restart Daemon, Apply Now with the daemon stopped and `service.sh --daemon-start` look for the new daemon every 0.2 seconds instead of waiting a whole second first, so they answer sooner.
 
 ---
 
