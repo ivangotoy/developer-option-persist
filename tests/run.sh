@@ -1271,6 +1271,17 @@ for _way in restore uninstall; do
     put_back_by "$_way"
     check "wifi, turned on by the module, $_v before: $_way puts $_v back" eval 'test "$_was" = 1 && test "$(sget global adb_wifi_enabled)" = "$_v" && test "$GONE" = 1'
   done
+  # Off before the module, written otherwise: Android reads each number up to 0
+  # as off. The module turned it on, so it goes back off.
+  for _v in -1 00 000 -0; do
+    newcase "wifi-off-as-$_way-$_v"
+    wifi up aa:bb:cc:00:11:22
+    echo "$_v" >"$FAKE/settings/global/adb_wifi_enabled"
+    svc --config adb_wifi_enabled 1 >/dev/null
+    _was=$(sget global adb_wifi_enabled)
+    put_back_by "$_way"
+    check "wifi, turned on by the module, off as $_v before: $_way turns it off" eval 'test "$_was" = 1 && test "$(sget global adb_wifi_enabled)" = 0 && test "$GONE" = 1'
+  done
   # The rule is for wireless debugging only: USB debugging comes back on.
   newcase "adb-number-$_way"
   echo 2 >"$FAKE/settings/global/adb_enabled"
@@ -1996,7 +2007,7 @@ printf '%s\n' 'CHANGE=adb_enabled|0|1' 'CHANGE=log_level|1|2' 'CHANGE=system/scr
 check "--import --dry-run: the lines that would change, with the value now and the new one" cmp -s "$C/dry.want" "$C/dry.list"
 check "--import --dry-run: counts and dry=1" eval 'outhas changed=4 && outhas same=1 && outhas skipped=2 && outhas dry=1 && outhas rc=0'
 _sum=$(printf '%s\n' "$OUT" | sed -n 's/^sum=//p')
-check "--import --dry-run: sum= of the lines read (sha256)" eval 'printf "%s\n" "$_sum" | grep -qx "[0-9a-f]\{64\}"'
+check "--import --dry-run: sum= of the lines that count (sha256)" eval 'printf "%s\n" "$_sum" | grep -qx "[0-9a-f]\{64\}"'
 # The file rewritten while the WebUI shows the list: the import with the list's sum applies nothing.
 cp "$DOP_EXPORT_DIR/example-dry.txt" "$C/dry.file"
 cp "$DOP_DATA_DIR/config" "$C/config.before"
@@ -2192,14 +2203,51 @@ OUT=$(svc --import r.txt --dry-run)
 check "--import --dry-run, an invalid repeat after a valid line: the valid one listed, the other counted" eval 'outhas "CHANGE=adb_enabled|skip|1" && outhas "CHANGE=window_animation_scale|skip|0.5" && outhas changed=2 && outhas skipped=2'
 OUT=$(svc --import r.txt "$(outnum sum)")
 check "--import, an invalid repeat after a valid line: the valid one applied, the other counted" eval 'outhas changed=2 && outhas skipped=2 && test "$(sget global adb_enabled)" = 1 && has "$DOP_DATA_DIR/config" window_animation_scale=0.5'
+# The first of two is refused by this device: skipped, counted and logged, and
+# the second applied. An accepted line that a later one replaces is not counted.
+# repeat_refused <what> <key> <refused value> <good value>
+repeat_refused() {
+  _k=$2 _ref=$3 _good=$4
+  OUT=$(svc --import r.txt --dry-run)
+  check "--import --dry-run, $1, then a good value: the first counted, the second listed" eval 'outhas "CHANGE=$_k|skip|$_good" && outhas changed=1 && outhas skipped=1 && outhas rc=0'
+  OUT=$(svc --import r.txt "$(outnum sum)")
+  check "--import, $1, then a good value: the first counted and logged, the second applied" eval 'outhas changed=1 && outhas skipped=1 && outhas rc=0 && has "$DOP_DATA_DIR/config" "$_k=$_good" && test "$(grep -cF "Import: $_k=$_ref not applied on this device" "$DOP_DATA_DIR/logs/service.log")" = 1'
+}
+repeat_case repeat-refused-app '' <<'EOF'
+mock_location_app=com.example.absent
+mock_location_app=com.example.mock
+EOF
+mkdir -p "$FAKE/pkgs"
+: >"$FAKE/pkgs/com.example.mock"
+repeat_refused "an app that is not installed" mock_location_app com.example.absent com.example.mock
+repeat_case repeat-refused-usb '' <<'EOF'
+adb_enabled=usb
+adb_enabled=1
+EOF
+repeat_refused "usb without a cable state" adb_enabled usb 1
+repeat_case repeat-refused-three '' <<'EOF'
+adb_enabled=usb
+adb_enabled=0
+adb_enabled=usb
+adb_enabled=1
+EOF
+OUT=$(svc --import r.txt --dry-run)
+check "--import --dry-run, usb without a cable state twice among good values: only the two counted" eval 'outhas "CHANGE=adb_enabled|skip|1" && outhas changed=1 && outhas skipped=2'
+# A value the config holds already is not applied again, so not refused either.
+repeat_case repeat-refused-now 'adb_enabled=usb\n' <<'EOF'
+adb_enabled=usb
+adb_enabled=1
+EOF
+OUT=$(svc --import r.txt --dry-run)
+check "--import --dry-run, usb as the config has it, then a good value: nothing skipped" eval 'outhas "CHANGE=adb_enabled|usb|1" && outhas changed=1 && outhas skipped=0'
 repeat_case repeat-values 'profile=balanced\n' <<'EOF'
 adb_enabled=0
 profile=fast
 adb_enabled=1
 profile=battery
 EOF
-svc --import r.txt "$(dry_sum)" >/dev/null
-check "--import, two values for a setting and for the profile: the last ones stand" eval 'has "$DOP_DATA_DIR/config" adb_enabled=1 && has "$DOP_DATA_DIR/config" profile=battery && test "$(sget global adb_enabled)" = 1'
+OUT=$(svc --import r.txt "$(dry_sum)")
+check "--import, two values for a setting and for the profile: the last ones stand, nothing skipped" eval 'outhas skipped=0 && has "$DOP_DATA_DIR/config" adb_enabled=1 && has "$DOP_DATA_DIR/config" profile=battery && test "$(sget global adb_enabled)" = 1'
 # The list as the WebUI shows it: the page's own import over the real
 # service.sh, the question answered with OK. Prints asked=<question on one
 # line> and toast=<last toast>.
@@ -2515,7 +2563,7 @@ check "no daemon of a case left running after the cases" gone $_dl
 own_script() { (cd "$REPO" && sh "tests/$1") >"$W/own.out" 2>&1 || { sed 's/^/     /' "$W/own.out"; return 1; }; }
 check "originals below 0: put back by Restore Original and uninstall, uninstall finishes" own_script negative-original.sh
 check "wifi, network shown at the last look, off 5 s after a write that held: second try made, two writes at most" own_script wifi-late-second-try.sh
-check "wireless debugging, originals saved by an older version: only 0 or null put back" own_script wifi-saved-originals.sh
+check "wireless debugging, saved originals: every off put back as 0, null as null, nothing else written" own_script wifi-saved-originals.sh
 
 # -- .forgejo/module-ci.sh release, offline (tests/module-ci-release.sh) --
 if command -v bash >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 &&

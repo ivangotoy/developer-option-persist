@@ -1133,6 +1133,12 @@ cmd_import() {
           continue
         fi
         _ci_p=${_ci_pairs#*" $_ci_k="}
+        # That one is counted only if this device refuses it, as below.
+        eval "_ci_cur=\$CFG_$_ci_k"
+        if [ "$_ci_cur" != "${_ci_p%% *}" ] && ! cmd_config "$_ci_k" "${_ci_p%% *}" 1 </dev/null >/dev/null; then
+          log_warn "Import: $_ci_k=${_ci_p%% *} not applied on this device"
+          _ci_bad=$((_ci_bad + 1))
+        fi
         _ci_pairs=${_ci_pairs%%" $_ci_k="*}${_ci_p#"${_ci_p%% *}"}
         _ci_rep="$_ci_rep$_ci_k " ;;
     esac

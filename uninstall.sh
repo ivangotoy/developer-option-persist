@@ -177,8 +177,14 @@ restore() {
     # Where each key lives (same table as key_info in sh/common.sh).
     case "$k" in
       adb_wifi_enabled)
-        # Never turned on by uninstall, only back off (2 or 01 is on, too).
-        case "$v" in 0 | null) ;; *) continue ;; esac
+        # Never turned on by uninstall, only back off: every number above 0
+        # (2, 01) is on, every other (00, -1) is off and goes back as 0.
+        case "$v" in
+          null) ;;
+          '' | [+-] | [!0-9+-]* | ?*[!0-9]*) continue ;;
+          [1-9]* | [!-]*[1-9]*) continue ;;
+          *) v=0 ;;
+        esac
         ns=global t=$k ;;
       adb_enabled | development_settings_enabled | verifier_verify_adb_installs | \
         window_animation_scale | transition_animation_scale | animator_duration_scale | \

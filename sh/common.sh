@@ -1530,6 +1530,16 @@ restore_originals() {
     # The snapshot holds what the system stored; anything that does not
     # look like such a value is not written back.
     key_info "$_ro_k"
+    # Wireless debugging is never turned on by a restore: Android would ask
+    # on the phone, or start it on a network the user has since left.
+    # Android takes every number above 0 as on, every other (00, -1) as off:
+    # an off goes back as 0, null as null, anything else not at all.
+    [ "$_ro_k" = adb_wifi_enabled ] && case "$_ro_v" in
+      null) ;;
+      '' | [+-] | [!0-9+-]* | ?*[!0-9]*) continue ;;
+      [1-9]* | [!-]*[1-9]*) continue ;;
+      *) _ro_v=0 ;;
+    esac
     case "$TYPE:$_ro_v" in
       raw:null | raw:) ;;
       raw:*[!A-Za-z0-9._,:+-]*) {
@@ -1550,13 +1560,6 @@ restore_originals() {
       *:-*[!0-9]*) continue ;;
       *:-[0-9]*) ;;
       *:'' | *:*[!0-9.]*) continue ;;
-    esac
-    # Wireless debugging is never turned on by a restore: Android would ask
-    # on the phone, or start it on a network the user has since left.
-    # Android takes every number above 0 as on, so only 0 or null goes back.
-    case "$_ro_k:$_ro_v" in
-      adb_wifi_enabled:0 | adb_wifi_enabled:null) ;;
-      adb_wifi_enabled:*) continue ;;
     esac
     # Developer Options the module hid are left visible, so they never
     # stay hidden with no module left to show them.
