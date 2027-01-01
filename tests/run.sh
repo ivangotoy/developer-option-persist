@@ -1211,6 +1211,75 @@ custom_long_case uninstall-custom-long
 sh "$M/uninstall.sh" >/dev/null 2>&1
 check "uninstall.sh custom: the same two originals, the first back, the one with a space left as it is" eval 'test "$(sget system example_long)" = "$_long" && test "$(sget system example_space)" = 5'
 
+# Android reads a number setting with Integer.parseInt, which takes a sign and
+# leading zeros, and USB or wireless debugging is on for every number above 0
+# (AdbService). aint <value>: the number Android reads, 0 for anything else.
+aint() {
+  _ai=$1 _as=""
+  case "$_ai" in
+    +?*) _ai=${_ai#+} ;;
+    -?*) _ai=${_ai#-} _as=- ;;
+  esac
+  case "$_ai" in '' | *[!0-9]*) echo 0; return ;; esac
+  while :; do case "$_ai" in 0?*) _ai=${_ai#0} ;; *) break ;; esac; done
+  [ "$_ai" = 0 ] && _as=""
+  echo "$_as$_ai"
+}
+# put_back_by <restore|uninstall> - Restore Original, or uninstall.sh up to its
+# end (its waits shortened). GONE=1: uninstall finished and took the data along.
+# shellcheck disable=SC2034 # GONE is read in check arguments
+put_back_by() {
+  GONE=1
+  if [ "$1" = restore ]; then svc --restore >/dev/null; return; fi
+  sed 's/-lt 900/-lt 6/; s/sleep 5$/sleep 0.1/; s/sleep 2$/sleep 0.2/' "$M/uninstall.sh" >"$M/u.sh"
+  sh "$M/u.sh" >/dev/null 2>&1
+  _i=0
+  while [ -d "$DOP_DATA_DIR" ] && ! grep -q 'snapshot kept' "$DOP_DATA_DIR/logs/uninstall.log" 2>/dev/null && [ "$_i" -lt 50 ]; do
+    sleep 0.2
+    _i=$((_i + 1))
+  done
+  [ ! -d "$DOP_DATA_DIR" ] || GONE=0
+}
+# Wireless debugging was on before the module kept it off, with a number other
+# than 1: Restore Original and uninstall never turn it on, whatever the number.
+wifi_off_or_absent() { case "$(sget global adb_wifi_enabled)" in 0 | null) return 0 ;; esac; return 1; }
+for _way in restore uninstall; do
+  for _v in 2 01 10 +1; do
+    newcase "wifi-number-$_way-$_v"
+    wifi up aa:bb:cc:00:11:22
+    echo "$_v" >"$FAKE/settings/global/adb_wifi_enabled"
+    svc --config adb_wifi_enabled 0 >/dev/null
+    put_back_by "$_way"
+    check "wifi, on as $_v before the module: $_way leaves it off" eval 'wifi_off_or_absent && test "$GONE" = 1'
+  done
+  # Originals as an older or newer version saved them.
+  for _v in 1 +1 -1; do
+    newcase "wifi-original-$_way-$_v"
+    svc --config adb_wifi_enabled 0 >/dev/null
+    echo 0 >"$FAKE/settings/global/adb_wifi_enabled"
+    echo "adb_wifi_enabled=$_v" >"$DOP_DATA_DIR/original"
+    echo adb_wifi_enabled >"$DOP_DATA_DIR/managed"
+    put_back_by "$_way"
+    check "wifi, saved original $_v: $_way leaves it off" eval 'wifi_off_or_absent && test "$GONE" = 1'
+  done
+  for _v in 0 null; do
+    newcase "wifi-back-off-$_way-$_v"
+    wifi up aa:bb:cc:00:11:22
+    [ "$_v" = null ] || echo "$_v" >"$FAKE/settings/global/adb_wifi_enabled"
+    svc --config adb_wifi_enabled 1 >/dev/null
+    _was=$(sget global adb_wifi_enabled)
+    put_back_by "$_way"
+    check "wifi, turned on by the module, $_v before: $_way puts $_v back" eval 'test "$_was" = 1 && test "$(sget global adb_wifi_enabled)" = "$_v" && test "$GONE" = 1'
+  done
+  # The rule is for wireless debugging only: USB debugging comes back on.
+  newcase "adb-number-$_way"
+  echo 2 >"$FAKE/settings/global/adb_enabled"
+  svc --config adb_enabled 0 >/dev/null
+  _was=$(sget global adb_enabled)
+  put_back_by "$_way"
+  check "USB debugging, on as 2 before the module: $_way turns it on again" eval 'test "$_was" = 0 && test "$(aint "$(sget global adb_enabled)")" -gt 0 && test "$GONE" = 1'
+done
+
 # --daemon-start looks for the new daemon every 0.2 s, not after a whole second (fork fix:
 # cmd_daemon_start in service.sh). A sleep in front of PATH logs the waits of the
 # --daemon-start process only (its parent's command line), not the daemon's own.
@@ -1424,6 +1493,265 @@ look five' "$M/service.sh" 2>&1)
     check "wifi, shown at the last look-up: second try made and held - on" eval 'outhas "four=ok retry=0 writes=2 errors=0" && test "$(sget global adb_wifi_enabled)" = 1'
   fi
 done
+
+# The whole daemon (daemon_main with either engine) against a clock the test
+# moves: day <uptime at the start> <seconds> <acts>. Acts are case branches
+# over the second, for what the user, Android or the Wi-Fi does then. As on
+# Android, settings_global.xml is saved a second after a change, and only a
+# change inside the loop wakes the event engine: the first write at the start
+# of the daemon comes before its watcher. T, the wait the loop chose, passes
+# in usb_watch, the first thing after the wait in both engines. Ends with
+# end=, writes= (seconds of each write), nets= (`cmd wifi status` calls) and
+# gets= (reads of adb_wifi_enabled).
+cat >"$W/day.sh" <<'EOF'
+CLOCK=$2 D_END=$3 D_AT=0 D_SAVE="" D_REV=1 D_LOOP=0
+eval "act() { case \$1 in $4
+esac; }"
+set -- --status
+. "$0" >/dev/null
+D_F=$FAKE/settings/global/adb_wifi_enabled D_N=$FAKE/sys/net/wlan0
+SETTINGS_DIR=$FAKE/users PROP_DIR=$FAKE/property
+SETTINGS_GLOBAL_XML=$SETTINGS_DIR/settings_global.xml
+mkdir -p "$SETTINGS_DIR" "$PROP_DIR"
+: >"$FAKE/cmd.log"
+: >"$FAKE/gets"
+: >"$FAKE/writes"
+now_up() { NOW=$CLOCK; }
+daemon_detach() { :; }
+sleep() { :; }
+CMD_INOTIFYD=true CMD_STAT=xml_stat
+start_watcher() { WPID=$$; exec 3</dev/null; }
+stop_watcher() { :; }
+xml_stat() {
+  if [ "$2" = '%n %Y' ]; then echo "$SETTINGS_GLOBAL_XML $D_REV"; else command stat "$@"; fi
+}
+settings() {
+  if [ "$1" = put ] && [ "$3" = adb_wifi_enabled ]; then echo "$D_AT" >>"$FAKE/writes"; fi
+  if [ "$1" = get ] && [ "$3" = adb_wifi_enabled ]; then echo "$D_AT" >>"$FAKE/gets"; fi
+  if [ -f "$FAKE/silent" ]; then
+    echo "cmd: Failure calling service settings: Failed transaction (2147483646)"
+    return 2
+  fi
+  command settings "$@"
+}
+# What an act can do. Android turns wireless debugging off when the phone
+# leaves its network.
+put() { echo "$1" >"$D_F"; }
+silent() { : >"$FAKE/silent"; }
+answers() { rm -f "$FAKE/silent"; }
+off_after() { # off_after <seconds> - Android turns it off that long after each write
+  D_W=""
+  while read -r D_X; do D_W=$D_X; done <"$FAKE/writes"
+  [ -n "$D_W" ] && [ "$D_AT" = $((D_W + $1)) ] && put 0
+}
+say() { echo "$1=$(cat "$D_F")"; }
+changes() { D_C=0; [ -f "$D_N/carrier_changes" ] && read -r D_C <"$D_N/carrier_changes"; echo $((D_C + $1)) >"$D_N/carrier_changes"; }
+leave() { put 0; changes 1; echo dormant >"$D_N/operstate"; printf 'Wifi is enabled\nWifi is not connected\n' >"$FAKE/wifi-status"; }
+join() { # join [bssid]
+  changes 1
+  echo up >"$D_N/operstate"
+  printf 'Wifi is enabled\nWifi is connected to "Home"\nWifiInfo: SSID: "Home", BSSID: %s, MAC: 12:34:56:78:9a:bc, IP: /192.0.2.23, Security type: 2\n' "${1:-aa:bb:cc:00:11:22}" >"$FAKE/wifi-status"
+}
+d_read() { D_NOW=""; [ -f "$D_F" ] && read -r D_NOW <"$D_F"; return 0; }
+usb_watch() {
+  if [ "$D_LOOP" = 0 ]; then D_LOOP=1; d_read; D_LAST=$D_NOW; fi
+  _d_t=$T
+  while [ "$_d_t" -gt 0 ]; do
+    _d_t=$((_d_t - 1)) CLOCK=$((CLOCK + 1)) D_AT=$((D_AT + 1)) _d_hit=0
+    act "$D_AT"
+    if [ "$D_AT" = "$D_SAVE" ]; then D_REV=$((D_REV + 1)) _d_hit=1; fi
+    d_read
+    if [ "$D_NOW" != "$D_LAST" ]; then D_LAST=$D_NOW D_SAVE=$((D_AT + 1)); fi
+    if [ "$D_AT" -ge "$D_END" ]; then
+      echo "end=$D_NOW"
+      echo "writes=$(echo $(cat "$FAKE/writes"))"
+      echo "nets=$(grep -c "wifi status" "$FAKE/cmd.log")"
+      echo "gets=$(grep -c . "$FAKE/gets")"
+      rm -f "$PID_FILE"
+      exit 0
+    fi
+    if [ "$_d_hit" = 1 ] && [ "$CFG_engine" = auto ]; then DG=1; break; fi
+  done
+  now_up
+}
+daemon_main
+EOF
+# A daemon that never comes back to the clock is ended by the CPU limit.
+day() { OUT=$(ulimit -t 120; sh -c '. "$1"' "$M/service.sh" "$W/day.sh" "$@" 2>&1); }
+outnum() { printf '%s\n' "$OUT" | sed -n "s/^$1=//p"; }
+writes() { _n=0; for _x in $(outnum writes); do _n=$((_n + 1)); done; echo "$_n"; }
+# wifi_day <case> <engine> <profile> - wireless debugging chosen and off, an
+# allowed network, no daemon yet.
+wifi_day() {
+  newcase "$1"
+  wifi up aa:bb:cc:00:11:22
+  echo 2 >"$FAKE/sys/net/wlan0/carrier_changes"
+  echo 0 >"$FAKE/settings/global/adb_wifi_enabled"
+  mkdir -p "$DOP_DATA_DIR"
+  printf 'adb_wifi_enabled=1\nengine=%s\nprofile=%s\n' "$2" "$3" >"$DOP_DATA_DIR/config"
+}
+# The user turns it off after the module turned it on and it held: it stays off.
+for _t in 25 60 600; do
+  wifi_day "wifi-user-off-$_t" auto balanced
+  day 1000 1000 "$((_t - 1))) say before ;; $_t) put 0 ;;"
+  check "wifi, on at the start of the daemon, the user turns it off after $_t s: stays off" eval 'outhas before=1 && outhas end=0'
+done
+wifi_day wifi-user-off-battery poll battery
+day 1000 2000 '199) say before ;; 200) put 0 ;;'
+check "wifi, poll engine on battery, the user turns it off after 200 s: stays off" eval 'outhas before=1 && outhas end=0'
+wifi_day wifi-user-off-connect poll balanced
+day 1000 1000 '5) leave ;; 121) join ;; 169) say before ;; 170) put 0 ;;'
+check "wifi, poll engine, on after a connect, the user turns it off half a minute later: stays off" eval 'outhas before=1 && outhas end=0'
+# The settings service does not answer around the time of that look.
+wifi_day wifi-user-off-silent auto balanced
+day 1000 1000 '5) silent ;; 45) answers ;; 199) say before ;; 200) put 0 ;;'
+check "wifi, settings silent from 5 s to 45 s after the write, the user turns it off after 200 s: stays off" eval 'outhas before=1 && outhas end=0'
+for _e in auto poll; do
+  # Android turns it off while it is still connecting: the second try, and no third.
+  for _t in 3 7; do
+    wifi_day "wifi-android-off-$_e-$_t" "$_e" balanced
+    day 1000 300 "$_t) put 0 ;;"
+    check "wifi, engine $_e, Android turns it off $_t s after the write: on again, two writes" eval 'outhas end=1 && test "$(writes)" = 2'
+  done
+  wifi_day "wifi-android-off-twice-$_e" "$_e" balanced
+  day 1000 1000 '*) off_after 3 ;;'
+  check "wifi, engine $_e, Android turns it off 3 s after each write: left off after two writes, no failure shown" eval 'outhas end=0 && test "$(writes)" = 2 && ! grep -q "Not Working" "$M/module.prop"'
+  # (the event engine sees it on in between, so its second off is a plain one)
+  [ "$_e" = auto ] || check "wifi, engine $_e, Android turned it off after both writes: logged" grep -q "Android turned it off again" "$DOP_DATA_DIR/logs/service.log"
+  # Around the look either answer is right; after it every off stays.
+  _bad=""
+  for _t in 9 10 11 19 20 21; do
+    wifi_day "wifi-edge-$_e-$_t" "$_e" balanced
+    day 1000 1000 "$_t) put 0 ;; 130) put 0 ;;"
+    outhas end=0 && [ "$(writes)" -le 2 ] || _bad="$_bad $_t"
+  done
+  check "wifi, engine $_e, off 9, 10, 11, 19, 20 or 21 s after the write and again at 130 s: off, two writes at most" test -z "$_bad"
+  # Held and nobody touches it: no more writes, no look at the network, no
+  # steady reading of the setting.
+  wifi_day "wifi-hold-$_e" "$_e" balanced
+  day 1000 3600 ''
+  check "wifi, engine $_e, on for an hour: one write, the network looked up once or twice, few reads" eval 'outhas end=1 && test "$(writes)" = 1 && test "$(outnum nets)" -le 2 && test "$(outnum gets)" -le 20'
+done
+# An off by the user lasts an hour without a look at the network; the next
+# connect, here one that only the change counter shows, turns it on again.
+wifi_day wifi-off-then-connect auto balanced
+day 1000 4300 '5) leave ;; 31) join ;; 89) say before ;; 90) put 0; : >"$FAKE/cmd.log" ;; 3700) say hour; echo "asked=$(grep -c "wifi status" "$FAKE/cmd.log")"; changes 2 ;;'
+check "wifi, connected, then off by the user for an hour: stays off, network not looked up" eval 'outhas before=1 && outhas hour=0 && outhas asked=0'
+check "wifi, off by the user, then a short drop and reconnect: on again" outhas end=1
+# The next network is not allowed, or cannot be read, seconds after the write.
+wifi_day wifi-move-untrusted auto balanced
+day 1000 1000 '4) leave; join 66:77:88:99:aa:bb ;;'
+check "wifi, on, 4 s later on a network that is not allowed: off, no further write" eval 'outhas end=0 && test "$(writes)" = 1'
+wifi_day wifi-move-unread auto balanced
+day 1000 1000 '4) leave; join; echo "Wifi is enabled" >"$FAKE/wifi-status" ;;'
+check "wifi, on, 4 s later on a network that cannot be read: off, no further write" eval 'outhas end=0 && test "$(writes)" = 1'
+# A restart of the daemon between the write and the look.
+wifi_day wifi-restart auto balanced
+day 1000 5 ''
+_first=$(outnum end)
+day 1005 1000 '60) put 0 ;;'
+check "wifi, daemon restarted 5 s after the write, then off by the user: stays off, no write" eval 'test "$_first" = 1 && outhas end=0 && test "$(writes)" = 0'
+day 2005 300 ''
+check "wifi, off by the user, then the daemon started again: on" eval 'outhas end=1 && test "$(writes)" = 1'
+# The settings service stops answering for good, or answers late at the start.
+wifi_day wifi-silent-for-good auto balanced
+day 1000 3600 '5) silent ;;'
+check "wifi, settings silent for good after the write: no further write, no steady reading" eval 'test "$(writes)" = 1 && test "$(outnum gets)" -le 60'
+wifi_day wifi-silent-start auto balanced
+: >"$FAKE/silent"
+day 1000 1000 '99) echo "saved=$(grep -c "^adb_wifi_enabled=" "$DOP_DATA_DIR/original" 2>/dev/null)"; echo "tried=$(grep -c . "$FAKE/writes")" ;; 100) answers ;;'
+check "wifi, settings silent for 100 s at the start: no write, no original, on once it answers" eval '! outhas saved=1 && outhas tried=0 && outhas end=1 && has "$DOP_DATA_DIR/original" adb_wifi_enabled=0'
+
+# Another app wrote a number with a sign: Android reads "+1" as 1. The daemon
+# sees the change and keeps wireless debugging off.
+newcase signed-daemon
+mkdir -p "$DOP_DATA_DIR"
+printf 'adb_wifi_enabled=0\nengine=auto\n' >"$DOP_DATA_DIR/config"
+echo 0 >"$FAKE/settings/global/adb_wifi_enabled"
+day 1000 60 '30) put +1 ;;'
+check "signed number: wireless debugging kept off, +1 written by an app: the daemon turns it off" test "$(aint "$(outnum end)")" = 0
+check "signed number: the log does not blame the settings service" eval '! grep -q "settings service not answering" "$DOP_DATA_DIR/logs/service.log"'
+newcase signed-off
+mkdir -p "$FAKE/settings/secure"
+_bad=""
+for _k in adb_enabled adb_wifi_enabled development_settings_enabled verifier_verify_adb_installs stay_on_while_plugged_in extended_power_menu; do
+  _ns=global
+  [ "$_k" != extended_power_menu ] || _ns=secure
+  echo +1 >"$FAKE/settings/$_ns/$_k"
+  svc --config "$_k" 0 >/dev/null
+  [ "$(aint "$(sget "$_ns" "$_k")")" = 0 ] || _bad="$_bad $_k"
+done
+check "signed number: +1 in each number setting that is kept off is corrected" test -z "$_bad"
+newcase signed-usb
+cable 0 "$T_NONE" "not attached"
+echo +1 >"$FAKE/settings/global/adb_enabled"
+svc --config adb_enabled usb >/dev/null
+check "signed number: USB debugging only with a computer, +1 without one: turned off" test "$(aint "$(sget global adb_enabled)")" = 0
+newcase signed-on
+_bad=""
+for _v in -1 +0 -0; do
+  echo "$_v" >"$FAKE/settings/global/adb_enabled"
+  svc --config adb_enabled 1 >/dev/null
+  [ "$(aint "$(sget global adb_enabled)")" -gt 0 ] || _bad="$_bad $_v"
+done
+check "signed number: USB debugging kept on, -1, +0 or -0 (off for Android): turned on" test -z "$_bad"
+echo +1 >"$FAKE/settings/global/adb_enabled"
+svc --config adb_enabled 1 >/dev/null
+OUT=$(svc --status)
+check "signed number: USB debugging kept on and +1: on, --status shows a match" eval 'outhas MATCH_adb_enabled=1 && ! outhas LIVE_adb_enabled=unreadable && test "$(aint "$(sget global adb_enabled)")" -gt 0'
+# What was there before comes back, as the number Android read.
+for _way in restore uninstall; do
+  newcase "signed-original-$_way"
+  echo +1 >"$FAKE/settings/global/adb_enabled"
+  echo +3 >"$FAKE/settings/global/stay_on_while_plugged_in"
+  svc --config adb_enabled 0 >/dev/null
+  svc --config stay_on_while_plugged_in 0 >/dev/null
+  _was="$(aint "$(sget global adb_enabled)") $(aint "$(sget global stay_on_while_plugged_in)")"
+  put_back_by "$_way"
+  check "signed number: +1 and +3 before the module, turned off: $_way puts 1 and 3 back" eval 'test "$_was" = "0 0" && test "$(aint "$(sget global adb_enabled)")" = 1 && test "$(aint "$(sget global stay_on_while_plugged_in)")" = 3 && test "$GONE" = 1'
+done
+newcase signed-snapshot
+svc --config adb_enabled 1 >/dev/null
+echo +1 >"$FAKE/settings/global/adb_enabled"
+OUT=$(svc --snapshot)
+svc --restore >/dev/null
+check "signed number: New Snapshot takes +1, Restore Original leaves USB debugging on" eval 'outhas snapped=1 && outhas unreadable=0 && test "$(aint "$(sget global adb_enabled)")" = 1'
+# No number: an empty answer, several lines or a failure text stays not
+# readable. Nothing is written and no original saved, kept off or kept on.
+newcase signed-unreadable
+_bad=""
+for _v in '' '1\n1\n' '+1\n+1\n' '+1\ncmd: Failure calling service settings: Failed transaction (2147483646)\n' \
+  'cmd: Failure calling service settings: Failed transaction (2147483646)\n' \
+  "Exception occurred while executing 'get':\njava.lang.IllegalStateException: +1\n"; do
+  for _c in 'adb_wifi_enabled 0' 'adb_enabled 0' 'adb_enabled 1' 'stay_on_while_plugged_in 0'; do
+    _f=$FAKE/settings/global/${_c% *}
+    printf '%b' "$_v" >"$_f"
+    cp "$_f" "$C/answer"
+    svc --config $_c >/dev/null
+    cmp -s "$C/answer" "$_f" && ! grep -q "^${_c% *}=" "$DOP_DATA_DIR/original" 2>/dev/null &&
+      hasnt "$DOP_DATA_DIR/managed" "${_c% *}" || _bad="$_bad [$_c: $_v]"
+  done
+done
+check "no number (empty, several lines, a failure text): nothing written, no original saved" test -z "$_bad"
+OUT=$(svc --status)
+check "no number: --status answers unreadable, no match" eval 'outhas LIVE_adb_enabled=unreadable && outhas MATCH_adb_enabled=0'
+# During boot or shutdown a signed number is corrected no more than any other.
+for _p in 'sys.powerctl reboot' 'sys.shutdown.requested 1' 'sys.boot_completed 0'; do
+  newcase "signed-down-${_p% *}"
+  echo "${_p#* }" >"$FAKE/props/${_p% *}"
+  echo +1 >"$FAKE/settings/global/adb_enabled"
+  svc --config adb_enabled 0 >/dev/null
+  check "signed number while $_p: nothing written, no original saved" eval 'test "$(sget global adb_enabled)" = +1 && ! grep -q "^adb_enabled=" "$DOP_DATA_DIR/original" 2>/dev/null'
+done
+# A custom setting may hold any text: +5 and 5 are two values there.
+newcase signed-custom
+echo 5 >"$FAKE/settings/system/example_mode"
+echo +7 >"$FAKE/settings/system/example_level"
+svc --custom-add system example_mode +5 >/dev/null
+svc --custom-add system example_level 7 >/dev/null
+check "custom settings: +5 over 5 and 7 over +7 are written" eval 'test "$(sget system example_mode)" = +5 && test "$(sget system example_level)" = 7'
+svc --restore >/dev/null
+check "custom settings: Restore Original puts 5 and +7 back as they were" eval 'test "$(sget system example_mode)" = 5 && test "$(sget system example_level)" = +7'
 
 # --wifi-pair-done answers busy when Developer Options could not be hidden
 # again (the apply lock is held), and keeps the window for the next try.
@@ -1791,6 +2119,153 @@ check "--import --dry-run on a list one short of full: the changes the import ma
 check "--import --dry-run on a list one short of full: changed=3 same=2 skipped=2" eval 'outhas changed=3 && outhas same=2 && outhas skipped=2 && outhas dry=1'
 OUT=$(svc --import example-full.txt)
 check "--import on a list one short of full: the counts of its dry run" eval 'outhas changed=3 && outhas same=2 && outhas skipped=2 && outhas rc=0 && grep -q "^c32 system example_new_a 7$" "$DOP_DATA_DIR/custom" && ! grep -q example_new_b "$DOP_DATA_DIR/custom"'
+
+# A backup that names a built-in setting more than once: its last valid line
+# counts, as in a hand-written config. repeat_case <name> <config lines> writes
+# the config and takes the backup's lines from stdin.
+repeat_case() {
+  newcase "$1"
+  mkdir -p "$DOP_DATA_DIR" "$DOP_EXPORT_DIR"
+  printf "$2" >"$DOP_DATA_DIR/config"
+  cat >"$DOP_EXPORT_DIR/r.txt"
+}
+dry_sum() { svc --import r.txt --dry-run | sed -n 's/^sum=//p'; }
+# What the import does after the list was confirmed.
+repeat_case repeat-skip '' <<'EOF'
+adb_enabled=1
+adb_enabled=skip
+development_settings_enabled = 0 # hidden
+log_level=2
+development_settings_enabled=skip
+EOF
+OUT=$(svc --import r.txt "$(dry_sum)")
+check "--import, a value and then skip: both settings as before, not managed" eval 'outhas rc=0 && test "$(sget global adb_enabled)" = 0 && test "$(sget global development_settings_enabled)" = 1 && hasnt "$DOP_DATA_DIR/managed" adb_enabled && hasnt "$DOP_DATA_DIR/managed" development_settings_enabled'
+check "--import, a value and then skip: the other line of the file applied" has "$DOP_DATA_DIR/config" log_level=2
+# On before and on after: USB debugging must not go off in between.
+repeat_case repeat-flip 'adb_enabled=1\n' <<'EOF'
+adb_enabled=0
+adb_enabled=1
+EOF
+echo 1 >"$FAKE/settings/global/adb_enabled"
+mkdir -p "$C/bin"
+printf '#!/bin/sh\n[ "$1" = get ] || echo "$*" >>"%s/puts"\nexec sh "%s/settings" "$@"\n' "$C" "$B" >"$C/bin/settings"
+chmod 755 "$C/bin/settings"
+OUT=$(PATH="$C/bin:$PATH" svc --import r.txt)
+check "--import, off and then on, on already: USB debugging not turned off in between" eval 'outhas rc=0 && test "$(sget global adb_enabled)" = 1 && test ! -s "$C/puts"'
+# Managed before and after: the value from before the module is still known.
+repeat_case repeat-original '' <<'EOF'
+adb_enabled=skip
+adb_enabled=1
+EOF
+svc --config adb_enabled 1 >/dev/null
+svc --import r.txt >/dev/null
+_was=$(sget global adb_enabled)
+svc --restore >/dev/null
+check "--import, skip and then the value it has: Restore Original still puts the old value back" eval 'test "$_was" = 1 && test "$(sget global adb_enabled)" = 0'
+# The sum: a line that does not count may change after the list, the one that
+# counts may not.
+repeat_case repeat-sum '' <<'EOF'
+adb_enabled=1
+adb_enabled=skip
+log_level=2
+EOF
+_sum=$(dry_sum)
+printf 'adb_enabled=0\nadb_enabled=skip\nlog_level=2\n' >"$DOP_EXPORT_DIR/r.txt"
+OUT=$(svc --import r.txt "$_sum")
+check "--import, only a line that does not count changed since the list: imported" eval 'outhas rc=0 && ! outhas error=changed && has "$DOP_DATA_DIR/config" log_level=2'
+repeat_case repeat-sum-last '' <<'EOF'
+adb_enabled=0
+adb_enabled=1
+EOF
+_sum=$(dry_sum)
+printf 'adb_enabled=0\nadb_enabled=skip\n' >"$DOP_EXPORT_DIR/r.txt"
+OUT=$(svc --import r.txt "$_sum")
+check "--import, the line that counts changed since the list: error=changed, nothing applied" eval 'outhas error=changed && outhas rc=1 && ! grep -q "^adb_enabled=" "$DOP_DATA_DIR/config" && test "$(sget global adb_enabled)" = 0'
+# An invalid line is skipped and counted; the valid one before it stands.
+repeat_case repeat-invalid '' <<'EOF'
+adb_enabled=1
+adb_enabled=7
+window_animation_scale=0.5
+window_animation_scale=
+EOF
+OUT=$(svc --import r.txt --dry-run)
+check "--import --dry-run, an invalid repeat after a valid line: the valid one listed, the other counted" eval 'outhas "CHANGE=adb_enabled|skip|1" && outhas "CHANGE=window_animation_scale|skip|0.5" && outhas changed=2 && outhas skipped=2'
+OUT=$(svc --import r.txt "$(outnum sum)")
+check "--import, an invalid repeat after a valid line: the valid one applied, the other counted" eval 'outhas changed=2 && outhas skipped=2 && test "$(sget global adb_enabled)" = 1 && has "$DOP_DATA_DIR/config" window_animation_scale=0.5'
+repeat_case repeat-values 'profile=balanced\n' <<'EOF'
+adb_enabled=0
+profile=fast
+adb_enabled=1
+profile=battery
+EOF
+svc --import r.txt "$(dry_sum)" >/dev/null
+check "--import, two values for a setting and for the profile: the last ones stand" eval 'has "$DOP_DATA_DIR/config" adb_enabled=1 && has "$DOP_DATA_DIR/config" profile=battery && test "$(sget global adb_enabled)" = 1'
+# The list as the WebUI shows it: the page's own import over the real
+# service.sh, the question answered with OK. Prints asked=<question on one
+# line> and toast=<last toast>.
+if command -v node >/dev/null 2>&1; then
+  cat >"$W/import.js" <<'EOF'
+const fs = require('fs'), vm = require('vm'), cp = require('child_process');
+const [page, service] = process.argv.slice(2);
+const script = /<script>([\s\S]*?)<\/script>/.exec(fs.readFileSync(page, 'utf8'))[1];
+const element = () => ({
+  classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } }, style: {}, dataset: {}, value: '',
+  addEventListener() {}, focus() {}, querySelector() { return null; }, querySelectorAll() { return []; },
+  getBoundingClientRect() { return { top: 0, height: 0 }; }
+});
+const els = {};
+const ctx = {
+  document: { hidden: false, body: element(), getElementById: (i) => els[i] || (els[i] = element()),
+    addEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; } },
+  console, TextDecoder, Uint8Array, atob, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, scrollTo() {},
+  localStorage: { getItem() { return null; }, setItem() {}, removeItem() {} }, addEventListener() {}, innerHeight: 800, scrollY: 0
+};
+ctx.window = ctx;
+vm.createContext(ctx);
+vm.runInContext(script, ctx);
+let asked = '', toast = '';
+ctx.confirm = (q) => { asked = q; return true; };
+ctx.showToast = (t) => { toast = t; };
+ctx.svc = async (args) => cp.spawnSync('sh', ['-c', 'sh "$0" ' + args, service], { encoding: 'utf8' }).stdout;
+for (const f of ['refreshStatus', 'loadLogs', 'loadBackups']) ctx[f] = async () => {};
+(async () => {
+  ctx.STATUS = ctx.parseKV(await ctx.svc('--status'));
+  await ctx.doImport('r.txt');
+  console.log('asked=' + asked.replace(/\n+/g, ' / '));
+  console.log('toast=' + toast);
+})();
+EOF
+  web_import() { OUT=$(node "$W/import.js" "$REPO/webroot/index.html" "$M/service.sh" 2>&1); }
+  asks() { case "$(outnum asked)" in *"$1"*) return 0 ;; esac; return 1; }
+  repeat_case repeat-list-skip '' <<'EOF'
+adb_enabled=1
+adb_enabled=skip
+log_level=2
+EOF
+  web_import
+  check "import list, a value and then skip: the setting that stays not managed is not listed" eval 'asks "log_level: 1 → 2" && ! asks "USB Debugging"'
+  repeat_case repeat-list-same 'adb_enabled=1\n' <<'EOF'
+adb_enabled=0
+adb_enabled=1
+EOF
+  echo 1 >"$FAKE/settings/global/adb_enabled"
+  web_import
+  check "import list, off and then on, on already: nothing to change, no question" eval 'outhas asked= && outhas "toast=Nothing to change in r.txt"'
+  repeat_case repeat-list-note '' <<'EOF'
+adb_enabled=0
+adb_enabled=1
+EOF
+  web_import
+  check "import list, off and then on: one line with the last value, and the note" eval 'asks "USB Debugging: not managed → on" && ! asks "→ off" && asks "The file sets some of them more than once (last value shown)."'
+  check "import list, off and then on: applied after OK" eval 'has "$DOP_DATA_DIR/config" adb_enabled=1 && test "$(sget global adb_enabled)" = 1'
+  repeat_case repeat-list-once '' <<'EOF'
+adb_enabled=1
+EOF
+  web_import
+  check "import list, no repeats: no note" eval 'asks "USB Debugging: not managed → on" && ! asks "more than once"'
+else
+  skip "import list with repeats in the WebUI (no node)"
+fi
 
 # A live value over several lines reaches the log on one line: its lines are
 # not read as other entries of the log (here one that looks like an error).
