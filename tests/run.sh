@@ -2511,6 +2511,12 @@ while ! gone $_dl && [ "$_i" -lt 25 ]; do
 done
 check "no daemon of a case left running after the cases" gone $_dl
 
+# -- Scripts of their own, run from the top folder: 0 right, 1 the fault is there, 2 could not run --
+own_script() { (cd "$REPO" && sh "tests/$1") >"$W/own.out" 2>&1 || { sed 's/^/     /' "$W/own.out"; return 1; }; }
+check "originals below 0: put back by Restore Original and uninstall, uninstall finishes" own_script negative-original.sh
+check "wifi, network shown at the last look, off 5 s after a write that held: second try made, two writes at most" own_script wifi-late-second-try.sh
+check "wireless debugging, originals saved by an older version: only 0 or null put back" own_script wifi-saved-originals.sh
+
 # -- .forgejo/module-ci.sh release, offline (tests/module-ci-release.sh) --
 if command -v bash >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 &&
   command -v git >/dev/null 2>&1 && command -v curl >/dev/null 2>&1 &&
