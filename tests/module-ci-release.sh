@@ -540,7 +540,7 @@ check "dispatch of a commit not on main: says why" grep -q "not in main" "$S/out
 # the low-speed limit; this run shortens only the time (no limit set here or in git config),
 # so the build step's fetch must fail on its own instead of hanging until the job timeout.
 # setpriv is a stub that refuses: should the build ever get past the fetch, its uid switch
-# and its `kill -9 -1` as the build user never run on this machine.
+# and its `kill -9 -- -1` as the build user never run on this machine.
 
 S="$W/stall"
 mkdir -p "$S/src" "$S/home" "$S/bin"
@@ -576,7 +576,7 @@ check "stalled upstream fetch: git reports the low-speed abort" grep -q "Operati
 # ---------- build step: what the unprivileged build gets ----------
 # module-ci.sh build past the fetch (no upstream). setpriv is an allow-list stub: it records the
 # environment and argv of the build-user call and runs only that call, as the current user; every
-# other call (the uid switch's `kill -9 -1`) is recorded and never run. env logs its argv; chown
+# other call (the uid switch's `kill -9 -- -1`) is recorded and never run. env logs its argv; chown
 # does nothing (any test uid). The caller exports names the script uses itself (WORK, OUT,
 # BUILD_UID), a variable that must not reach the build, a signing secret that must, and entries
 # bash cannot un-export.
@@ -630,7 +630,7 @@ check "build step: build user gets exactly the listed variables" bash -c '[ "$(c
 check "build step: signing secret reaches the build user" grep -qxF "SIGN_KEY_PASSWORD=$SECRET" "$S/build-env"
 check "build step: signing secret in no env or setpriv argv" bash -c '[ -s "$1" ] && [ -s "$2" ] && ! grep -qF -e "$3" "$1" "$2"' _ "$S/env-argv" "$S/setpriv-argv" "$SECRET"
 check "build step: build() keeps the caller's git low-speed time, gets the default limit" bash -c 'grep -qx "declare -x GIT_HTTP_LOW_SPEED_TIME=\"7\"" "$1" && grep -qx "declare -x GIT_HTTP_LOW_SPEED_LIMIT=\"1024\"" "$1"' _ "$S/src/.ci-out/build-user-env"
-check "build step: the build user's kill -9 -1 reached only the recording stub" grep -qx "kill -9 -1" "$S/setpriv-refused"
+check "build step: the build user's kill -9 -- -1 reached only the recording stub" grep -qx "kill -9 -- -1" "$S/setpriv-refused"
 
 # a failed build: whatever the build user started is killed before the script stops
 F="$W/build-failed"
@@ -644,7 +644,7 @@ printf 'build() { echo "example build failure" >&2; return 1; }\n' > "$F/src/.fo
   timeout 60 bash "$REPO/.forgejo/module-ci.sh" build "$F/src") > "$F/out" 2>&1
 RC=$?
 check "build step, failed build: exits non-zero with the build's error" bash -c '[ "$1" != 0 ] && grep -q "example build failure" "$2" && ! grep -q "unbound variable" "$2"' _ "$RC" "$F/out"
-check "build step, failed build: the build user's kill -9 -1 still reached the recording stub" grep -qx "kill -9 -1" "$S/setpriv-refused"
+check "build step, failed build: the build user's kill -9 -- -1 still reached the recording stub" grep -qx "kill -9 -- -1" "$S/setpriv-refused"
 
 # .ci-out belongs to the build user: links that build() leaves there must not make the root half
 # read or write a file outside it. build_case NAME BUILD_BODY runs the build step on a fixture whose
@@ -710,7 +710,7 @@ printf 'build() { : > "$OUT/started"; sleep 30; }\n' > "$G/src/.forgejo/module-c
   run_signalled TERM pid "$G/src/.ci-out/started" bash "$REPO/.forgejo/module-ci.sh" build "$G/src") > "$G/out" 2>&1
 RC=$?
 check "build step ended by TERM: exits non-zero" [ "$RC" != 0 ]
-check "build step ended by TERM: the build user's kill -9 -1 still reached the recording stub" grep -qx "kill -9 -1" "$S/setpriv-refused"
+check "build step ended by TERM: the build user's kill -9 -- -1 still reached the recording stub" grep -qx "kill -9 -- -1" "$S/setpriv-refused"
 
 # ---------- build step: upstream must already be in the dispatched commit ----------
 # Upstream is merged and reviewed in main by hand; the build never merges it. up_case NAME

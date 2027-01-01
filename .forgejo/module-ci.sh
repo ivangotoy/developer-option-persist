@@ -123,7 +123,8 @@ if [ "$MODE" = build ]; then
     done
     log "building $BASE_SHA as uid $BUILD_UID"
     # nothing the build user started outlives the build step: finished, failed or ended by a signal
-    trap 'setpriv --reuid="$BUILD_UID" --regid="$BUILD_UID" --clear-groups kill -9 -1 2>/dev/null || true' EXIT
+    # With the "--": the kill of procps-ng 4.0.4 (Ubuntu) refuses "-9 -1"
+    trap 'setpriv --reuid="$BUILD_UID" --regid="$BUILD_UID" --clear-groups kill -9 -- -1 || true' EXIT
     # The build user gets exactly the variables below. The signing secrets go by environment only,
     # never as argv (an `env -i NAME=value` argv is readable in /proc by other local users): take
     # the export off every other variable (not unset: the caller may export a name this script uses,
@@ -147,7 +148,8 @@ if [ "$MODE" = build ]; then
             bash "$WORK/.forgejo/module-ci.sh" build-user "$WORK"
     ) || build_rc=$?
     # the build user's processes end before this root half touches its files again
-    setpriv --reuid="$BUILD_UID" --regid="$BUILD_UID" --clear-groups kill -9 -1 2>/dev/null || true
+    kill_rc=0
+    setpriv --reuid="$BUILD_UID" --regid="$BUILD_UID" --clear-groups kill -9 -- -1 || kill_rc=$?
     # a changed file fails this step, so no later step runs with what the build wrote there
     for v in GITHUB_ENV GITHUB_PATH; do
         [ -e "$FC_SAVE/$v" ] || continue
@@ -156,6 +158,7 @@ if [ "$MODE" = build ]; then
     done
     rm -rf "$FC_SAVE"
     [ "${build_rc:-0}" = 0 ] || die "build failed"
+    [ "$kill_rc" = 0 ] || die "cannot end the processes of the build user (exit $kill_rc): the next step would run beside them"
     # .ci-out belongs to the build user: no link in it is followed as root
     [ -d "$OUT" ] && [ ! -L "$OUT" ] || die "$OUT is not a directory"
     [ -f "$OUT/module.zip" ] || die "build left no $OUT/module.zip"
