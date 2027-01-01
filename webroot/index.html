@@ -1593,7 +1593,7 @@ async function doImport(name) {
         : (p.error === 'not-found' ? 'File not found' : 'Import failed'), 'err');
       return;
     }
-    var seen = {}, order = [], again = false;
+    var seen = {}, order = [], again = p.again === '1';
     pre.split('\n').forEach(function (l) {
       if (l.indexOf('CHANGE=') !== 0) return;
       var f = l.slice(7).split('|');

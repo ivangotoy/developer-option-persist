@@ -686,6 +686,20 @@ read_live() {
       LIVE=""
       return 1 ;;
   esac
+  # Android reads a whole number with Integer.parseInt, which takes a sign:
+  # +1 is 1, -0 is 0. Below 0 it is a value of its own (on for "stay").
+  case "$KIND:$TYPE" in
+    *:raw | prop:*) ;;
+    *)
+      case "$LIVE_RAW" in
+        [+-] | [+-]*[!0-9]*) ;;
+        -*[1-9]*)
+          LIVE=$LIVE_RAW
+          [ "$TYPE" = stay ] && LIVE=1
+          return 0 ;;
+        [+-]*) LIVE_RAW=${LIVE_RAW#?} ;;
+      esac ;;
+  esac
   LIVE=$LIVE_RAW
   case "$KIND:$TYPE" in
     *:raw)
@@ -1533,11 +1547,17 @@ restore_originals() {
       prop:*)
         case "$_ro_v" in *[!A-Za-z0-9._]*) continue ;; esac ;;
       *:null) ;;
+      *:-*[!0-9]*) continue ;;
+      *:-[0-9]*) ;;
       *:'' | *:*[!0-9.]*) continue ;;
     esac
     # Wireless debugging is never turned on by a restore: Android would ask
     # on the phone, or start it on a network the user has since left.
-    [ "$_ro_k" = adb_wifi_enabled ] && [ "$_ro_v" = 1 ] && continue
+    # Android takes every number above 0 as on, so only 0 or null goes back.
+    case "$_ro_k:$_ro_v" in
+      adb_wifi_enabled:0 | adb_wifi_enabled:null) ;;
+      adb_wifi_enabled:*) continue ;;
+    esac
     # Developer Options the module hid are left visible, so they never
     # stay hidden with no module left to show them.
     if [ "$_ro_k" = development_settings_enabled ]; then

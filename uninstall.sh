@@ -49,7 +49,7 @@ stop_pid "$DATA_DIR/daemon.pid" "$MODULE_ID/service.sh" # v4-v5 layout
 
 settings_ready() {
   case "$(settings get global adb_enabled 2>/dev/null)" in
-    null | [0-9] | [0-9][0-9]) return 0 ;;
+    null | [0-9] | [0-9][0-9] | [+-][0-9] | [+-][0-9][0-9]) return 0 ;;
   esac
   return 1
 }
@@ -177,8 +177,8 @@ restore() {
     # Where each key lives (same table as key_info in sh/common.sh).
     case "$k" in
       adb_wifi_enabled)
-        # Never turned on by uninstall, only back off.
-        [ "$v" = 1 ] && continue
+        # Never turned on by uninstall, only back off (2 or 01 is on, too).
+        case "$v" in 0 | null) ;; *) continue ;; esac
         ns=global t=$k ;;
       adb_enabled | development_settings_enabled | verifier_verify_adb_installs | \
         window_animation_scale | transition_animation_scale | animator_duration_scale | \
@@ -210,6 +210,8 @@ restore() {
       appop:*)
         case "$v" in '' | *[!A-Za-z0-9._,]*) continue ;; esac ;;
       *:null) ;;
+      *:-*[!0-9]*) continue ;;
+      *:-[0-9]*) ;;
       *:'' | *:*[!0-9.]*) continue ;;
     esac
     restorable "$k" || continue

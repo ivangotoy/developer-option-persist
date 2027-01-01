@@ -283,6 +283,13 @@ check_keys() {
       [ "$_ck_k" = adb_enabled ] && [ -f "$USB_UNLOCK" ] && rm -f "$USB_UNLOCK"
       APPLIED=$((APPLIED + 1))
       eval "RES_$_ck_k=ok"
+      # It held, but Android may still turn it off while it is connecting:
+      # one more look (given back, as below) after WIFI_POLL seconds. Seen on
+      # then, this connect is done and a later off stays.
+      if [ "$_ck_net" -eq 1 ]; then
+        now_up
+        WIFI_LEFT=$((WIFI_LEFT + 1)) WIFI_DUE_AT=$((NOW + WIFI_POLL))
+      fi
     else
       # The chosen mock location app was uninstalled: Android has already
       # dropped its permission, so the choice is released instead of being
@@ -518,6 +525,12 @@ wifi_watch() {
   if [ "$WIFI_RETRY" -eq 1 ]; then
     WIFI_RETRY=0
     WIFI_DUE_AT=$((NOW + WIFI_POLL))
+  fi
+  # The settings service was silent at the look after a write: looked at again,
+  # at most WIFI_LEFT times. With none left, an off stays.
+  if [ "$RES_adb_wifi_enabled" = unread ] && [ "$WIFI_ARM" -eq 1 ] && [ "$WIFI_TRIES" -gt 0 ] &&
+    [ "$WIFI_LEFT" -gt 0 ] && [ "$WIFI_DUE_AT" -eq 0 ]; then
+    WIFI_LEFT=$((WIFI_LEFT - 1)) WIFI_DUE_AT=$((NOW + WIFI_POLL))
   fi
   if [ "$WIFI_DUE_AT" -gt 0 ] && [ "$NOW" -ge "$WIFI_DUE_AT" ]; then
     WIFI_DUE_AT=0
@@ -1034,8 +1047,10 @@ cmd_backups() {
 # tap in the WebUI. Invalid or unknown lines are skipped and logged.
 # --import <file name> --dry-run - the same checks, but nothing is written or
 # logged: each line that would change is listed as CHANGE=<key>|<now>|<new>,
-# and sum=<sha256 of the lines read>. --import <file name> <sum> imports only
-# when the file still gives those lines (else error=changed).
+# again=1 if the file names such a built-in setting more than once (its last
+# valid line counts), and sum=<sha256 of the lines that count>.
+# --import <file name> <sum> imports only when the file still gives those
+# lines (else error=changed).
 cmd_import() {
   case "$1" in
     '' | *[!A-Za-z0-9._-]* | .*)
@@ -1064,6 +1079,7 @@ cmd_import() {
   _ci_same=0
   _ci_bad=0
   _ci_pairs=""
+  _ci_rep=" "
   _ci_cust=""
   while IFS= read -r _ci_l || [ -n "$_ci_l" ]; do
     case "$_ci_l" in
@@ -1108,6 +1124,18 @@ cmd_import() {
       _ci_bad=$((_ci_bad + 1))
       continue
     fi
+    # Named before: this line replaces that one, unless this device refuses it.
+    case "$_ci_pairs" in
+      *" $_ci_k="*)
+        if ! cmd_config "$_ci_k" "$_ci_v" 1 </dev/null >/dev/null; then
+          log_warn "Import: $_ci_k=$_ci_v not applied on this device"
+          _ci_bad=$((_ci_bad + 1))
+          continue
+        fi
+        _ci_p=${_ci_pairs#*" $_ci_k="}
+        _ci_pairs=${_ci_pairs%%" $_ci_k="*}${_ci_p#"${_ci_p%% *}"}
+        _ci_rep="$_ci_rep$_ci_k " ;;
+    esac
     _ci_pairs="$_ci_pairs $_ci_k=$_ci_v"
   done <"$_ci_f"
   # The sum covers what is applied below, so a file changed after the dry run is refused.
@@ -1138,7 +1166,8 @@ cmd_import() {
     case "$(cmd_config "$_ci_k" "$_ci_v" "$_ci_dry")" in
       *rc=0*)
         _ci_set=$((_ci_set + 1))
-        [ "$_ci_dry" = 1 ] && echo "CHANGE=$_ci_k|$_ci_cur|$_ci_v" && eval "CFG_$_ci_k=\$_ci_v" ;;
+        [ "$_ci_dry" = 1 ] && echo "CHANGE=$_ci_k|$_ci_cur|$_ci_v" && eval "CFG_$_ci_k=\$_ci_v" &&
+          case "$_ci_rep" in *" $_ci_k "*) echo "again=1" ;; esac ;;
       *)
         log_warn "Import: $_ci_k=$_ci_v not applied on this device"
         _ci_bad=$((_ci_bad + 1)) ;;
@@ -1200,7 +1229,7 @@ cmd_import() {
   [ "$_ci_dry" = 1 ] && echo "dry=1" && [ -n "$_ci_h" ] && echo "sum=$_ci_h"
   echo "rc=0"
   unset _ci_f _ci_set _ci_same _ci_bad _ci_pairs _ci_l _ci_k _ci_v _ci_ok _ci_p _ci_cur _t \
-    _ci_cust _ci_kind _ci_t _ci_have _ci_dry _ci_now _ci_sum _ci_name _ci_h _ci_dadd _ci_dn _ci_st _ci_r
+    _ci_rep _ci_cust _ci_kind _ci_t _ci_have _ci_dry _ci_now _ci_sum _ci_name _ci_h _ci_dadd _ci_dn _ci_st _ci_r
   return 0
 }
 
